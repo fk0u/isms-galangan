@@ -376,6 +376,16 @@ function catTone(category: string): (typeof CAT_TONES)[number] {
   return CAT_TONES[h % CAT_TONES.length];
 }
 
+/* Tautan memakai slug pendek (?tab=terima); petakan ke nama tab supaya langsung terbuka. */
+const TAB_SLUGS: Record<string, string> = {
+  katalog: "Katalog", terima: "Terima & Keluar", keluar: "Terima & Keluar", "terima-keluar": "Terima & Keluar",
+  gudang: "Stok per Gudang", bom: "BOM", pergerakan: "Pergerakan", tonase: "Tonase & Surat Jalan", "surat-jalan": "Tonase & Surat Jalan",
+};
+function tabFromParam(v: string | null): string | null {
+  if (!v) return null;
+  return TAB_SLUGS[v.trim().toLowerCase()] ?? v;
+}
+
 export default function Inventory() {
   const { locale } = useT();
   const S = n_inv[locale];
@@ -424,9 +434,9 @@ export default function Inventory() {
   const [bomDel, setBomDel] = useState<{ id: string; label: string } | null>(null);
   /* `?tab=` membuka tab tertentu (tautan panduan demo & tautan berbagi). */
   const [tabParams] = useSearchParams();
-  const [tab, setTab] = useState(() => tabParams.get("tab") || "Katalog");
+  const [tab, setTab] = useState(() => tabFromParam(tabParams.get("tab")) || "Katalog");
   useEffect(() => {
-    const wanted = tabParams.get("tab");
+    const wanted = tabFromParam(tabParams.get("tab"));
     if (wanted) setTab(wanted);
     const action = tabParams.get("action") || tabParams.get("modal");
     if (canWrite && (action === "tambah" || action === "add" || action === "tambah-material" || tabParams.get("tambah") === "material")) {
