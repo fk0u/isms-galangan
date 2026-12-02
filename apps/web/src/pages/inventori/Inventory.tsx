@@ -820,7 +820,7 @@ if (k === "mattype") return matTypeOf(i);
     flashPick(flash, ids, -1, () => {}, 100);
   };
   const pickNotif = (rowId: string) => pickNotifIds([rowId]);
-  useDeepLinkTarget(deepParams.tab, deepParams.highlight, setTab, pickNotifIds);
+  useDeepLinkTarget(tabFromParam(deepParams.tab) ?? "", deepParams.highlight, setTab, pickNotifIds);
 
   // Indeks tanggal pergerakan per barang: 1x scan O(movements), lookup O(1).
   // Sebelumnya tiap barang memindai + sort seluruh movements tiap render.
