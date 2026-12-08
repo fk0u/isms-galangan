@@ -84,7 +84,7 @@ export function complianceSummary(v: StoreItem): { total: number; valid: number;
 }
 
 const emptyForm = {
-  name: "", type: "", owner: "", loa: "", lbp: "", beam: "", depth: "",
+  name: "", type: "", owner: "", loa: "", lbp: "", beam: "", draft: "",
   class: "BKI", status: "Dalam Operasi",
 };
 
@@ -97,8 +97,8 @@ function validateForm(form: VesselForm, S: (typeof n_eqp)["id"]): string | null 
   if (Object.values(dims).some((n) => !Number.isFinite(n))) return S.vsDimsNum;
   // "Dalam Pembangunan" hanya ada pada kapal lama (status tidak lagi diisi di form).
   if (form.status !== "Dalam Pembangunan" && Object.values(dims).some((n) => n <= 0)) return S.vsDimsPos;
-  /* LBP & Depth baru ditambahkan: opsional supaya kapal lama tetap bisa diedit. */
-  for (const v of [form.lbp, form.depth]) {
+  /* LBP & Draft opsional supaya kapal lama tetap bisa diedit. */
+  for (const v of [form.lbp, form.draft]) {
     if (v.trim() !== "" && (!Number.isFinite(Number(v)) || Number(v) < 0)) return S.vsDimsOptMin;
   }
   return null;
@@ -119,7 +119,10 @@ function formToPayload(form: VesselForm) {
     loa: Number(form.loa),
     lbp: optNum(form.lbp),
     beam: Number(form.beam),
-    depth: optNum(form.depth),
+    draft: optNum(form.draft),
+    // Kolom form dulu berlabel "Depth" padahal klien mengisi draft; nilainya kini
+    // pindah ke `draft`, jadi `depth` lama dikosongkan agar tidak dobel.
+    depth: null,
   };
 }
 
@@ -132,7 +135,7 @@ function vesselToForm(v: StoreItem): VesselForm {
     loa: str(v.loa),
     lbp: str(v.lbp),
     beam: str(v.beam),
-    depth: str(v.depth),
+    draft: str(v.draft ?? v.depth),
     class: String(v.class ?? "BKI"),
     status: String(v.status ?? "Dalam Operasi"),
   };
@@ -353,7 +356,7 @@ export default function Vessels() {
         <Field label={S.vsLoaField}><NumInput min={0} step={0.1} className="input" value={f.loa} onChange={(e) => setF({ ...f, loa: e.target.value })} placeholder={S.vsLoaPh} /></Field>
         <Field label={S.vsLbpField}><NumInput min={0} step={0.1} className="input" value={f.lbp} onChange={(e) => setF({ ...f, lbp: e.target.value })} placeholder={S.vsLbpPh} /></Field>
         <Field label={S.vsBeamField}><NumInput min={0} step={0.1} className="input" value={f.beam} onChange={(e) => setF({ ...f, beam: e.target.value })} placeholder={S.vsBeamPh} /></Field>
-        <Field label={S.vsDepthField}><NumInput min={0} step={0.1} className="input" value={f.depth} onChange={(e) => setF({ ...f, depth: e.target.value })} placeholder={S.vsDepthPh} /></Field>
+        <Field label={S.vsDraftField}><NumInput min={0} step={0.01} className="input" value={f.draft} onChange={(e) => setF({ ...f, draft: e.target.value })} placeholder={S.vsDraftPh} /></Field>
       </FormGrid>
     </div>
   );
@@ -454,11 +457,10 @@ export default function Vessels() {
                   <div className="mt-3 grid grid-cols-3 gap-2 border-t border-steel-100 pt-3 text-center">
                     <div><p className="text-sm font-bold text-navy-900">{meters(v.loa)}</p><p className="text-[10px] text-steel-500">LOA</p></div>
                     <div><p className="text-sm font-bold text-navy-900">{meters(v.beam)}</p><p className="text-[10px] text-steel-500">{S.vdKpiBeam}</p></div>
-                    <div><p className="text-sm font-bold text-navy-900">{meters(v.draft)}</p><p className="text-[10px] text-steel-500">{S.vdKpiDraft}</p></div>
+                    <div><p className="text-sm font-bold text-navy-900">{meters(v.draft ?? v.depth)}</p><p className="text-[10px] text-steel-500">{S.vdKpiDraft}</p></div>
                   </div>
                   <div className="mt-2 grid grid-cols-3 gap-2 text-center">
                     <div><p className="text-sm font-bold text-navy-900">{meters(v.lbp)}</p><p className="text-[10px] text-steel-500">{S.vdKpiLbp}</p></div>
-                    <div><p className="text-sm font-bold text-navy-900">{meters(v.depth)}</p><p className="text-[10px] text-steel-500">{S.vdKpiDepth}</p></div>
                     <div><p className="text-sm font-bold text-navy-900">{slotCountFor(String(v.name))}</p><p className="text-[10px] text-steel-500">{S.vsDockSlotLabel}</p></div>
                   </div>
                   {(v.certificates ?? []).length > 0 && <p className="mt-2 text-[11px] text-steel-400">{S.vsCertSurveyCount.replace("{a}", String((v.certificates ?? []).length)).replace("{b}", String(data.surveys.filter((s) => sameName(s.vessel, v.name)).length))}</p>}
