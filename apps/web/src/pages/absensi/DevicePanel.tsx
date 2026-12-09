@@ -155,7 +155,7 @@ export default function DevicePanel({ deviceId, onAction }: { deviceId: string; 
           <h4 id={`${deviceId}-l`} className="flex items-center gap-1.5 text-sm font-semibold text-navy-900"><Download className="h-4 w-4" aria-hidden /> {E.pnlPull}</h4>
           <p className="text-xs text-steel-500">{E.pnlPullSub}</p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
-            <div className="flex flex-col text-xs text-steel-500"><label htmlFor={fromId}>{E.logFrom}</label><input id={fromId} type="date" className="input mt-1 w-auto" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></div>
+            <div className="flex flex-col text-xs text-steel-500"><label htmlFor={fromId}>{E.logFrom}</label><input id={fromId} type="date" className="input mt-1 w-auto" value={from} max={todayWita()} onChange={(e) => { const v = e.target.value; setFrom(v); if (v && v > to) setTo(v); }} /></div>
             <div className="flex flex-col text-xs text-steel-500"><label htmlFor={toId}>{E.logTo}</label><input id={toId} type="date" className="input mt-1 w-auto" value={to} min={from} max={todayWita()} onChange={(e) => setTo(e.target.value)} /></div>
             <AsyncButton className="btn-primary text-xs" onAction={pullLogs}><Download className="h-3.5 w-3.5" aria-hidden /> {E.pnlPullBtn}</AsyncButton>
           </div>
