@@ -176,16 +176,9 @@
     z-index: 10;
     box-shadow: inset 0 -1px 0 #e2e8f0;
   }
-  /* Batas tinggi (scroll di dalam tabel) hanya di layar lebar. Di HP, scroll
-   * bertingkat membuat jari menggulir isi tabel, bukan halaman, dan menyisakan
-   * ruang kosong di bawah tabel. */
-  @media (min-width: 768px) {
-    :where(div.overflow-x-auto:has(> table)),
-    :where(div.overflow-x-auto:has(> * > table)) {
-      overflow-y: auto;
-      max-height: min(72vh, 44rem);
-    }
-  }
+  /* Sengaja TIDAK membatasi tinggi bungkus tabel (dulu min(72vh,44rem), #305):
+   * itu membuat scroll bertingkat - roda/jari menggulir isi tabel, bukan
+   * halaman, dan menyisakan ruang kosong di bawah tabel (keluhan klien 9 Des). */
   .td {
     @apply px-3 py-3 text-sm text-steel-700 align-middle;
   }
