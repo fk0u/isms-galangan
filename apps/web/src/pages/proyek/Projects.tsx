@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Plus, Anchor, Wallet, TrendingUp, Clock, Trash2, Eye, Filter } from "lucide-react";
+import { Plus, Anchor, Wallet, TrendingUp, Clock, Trash2, Eye, Filter, Pencil } from "lucide-react";
 import {
   Card,
   PageHeader,
@@ -111,6 +111,7 @@ export default function Projects() {
   const [showAdd, setShowAdd] = useState(false);
   // Hapus proyek via ConfirmModal + daftar pemakai (blokir bila dirujuk PO/invoice/WBS).
   const [delProject, setDelProject] = useState<StoreItem | null>(null);
+  const [editProject, setEditProject] = useState<StoreItem | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   /* Fetch per-batch modul (pengganti resync penuh). */
   useModuleSync(PRJ_COLS);
@@ -430,6 +431,15 @@ export default function Projects() {
                           ariaLabel={`${S.btnDetail} ${p.id}`}
                           onClick={() => navigate(`/proyek/${p.id}`, { state: { from: "/proyek" } })}
                         />
+                        {canWriteProjects && (
+                          <RowAction
+                            icon={Pencil}
+                            tone="neutral"
+                            label={S.prjEditBtn}
+                            ariaLabel={`${S.prjEditBtn} ${p.id}`}
+                            onClick={() => setEditProject(p)}
+                          />
+                        )}
                         {canDeleteProjects && (
                           <RowAction
                             icon={Trash2}
@@ -462,6 +472,18 @@ export default function Projects() {
         employees={data.employees}
         docks={data.drydocks}
         add={add}
+      />
+      <ProjectAddModal
+        open={editProject !== null}
+        onClose={() => setEditProject(null)}
+        S={S}
+        projects={projects}
+        vessels={data.vessels}
+        clients={data.clients}
+        employees={data.employees}
+        docks={data.drydocks}
+        add={add}
+        editing={editProject}
       />
 
       <ConfirmModal
