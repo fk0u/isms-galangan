@@ -76,7 +76,7 @@ const prioritasTone: Record<string, "gray" | "blue" | "amber" | "red"> = {
 };
 
 /* Batch koleksi modul Proyek untuk useModuleSync (pengganti resync penuh). */
-const PRJ_COLS: CollectionKey[] = ["activities", "clients", "drydocks", "employees", "projects", "vessels", "boq", "risks", "workOrders"];
+const PRJ_COLS: CollectionKey[] = ["activities", "clients", "drydocks", "employees", "projects", "vessels", "boq", "risks", "workOrders", "invoices"];
 
 export default function Projects() {
   const { locale } = useT();
@@ -92,6 +92,20 @@ export default function Projects() {
   const notified = useMemo(() => new Set(modAlert.items.map((a) => a.rowId)), [modAlert.items]);
   const navigate = useNavigate();
   const projects = data.projects;
+  /* Invoice terhubung lewat KODE proyek (bukan nama kapal). Bila nama proyek
+     diedit (mis. "TB HARITA 8 (DP1) Jasa" -> "TB HARITA 18"), keterangan asli
+     tetap terbaca dari invoice-nya: no. invoice + nama di invoice. */
+  const invoicesByProject = useMemo(() => {
+    const m = new Map<string, { no: string; label: string }[]>();
+    for (const inv of data.invoices ?? []) {
+      const pid = String(inv.project ?? "");
+      if (!pid) continue;
+      const arr = m.get(pid) ?? [];
+      arr.push({ no: String(inv.noInv ?? inv.id), label: String(inv.vessel ?? "") });
+      m.set(pid, arr);
+    }
+    return m;
+  }, [data.invoices]);
   const [filter, setFilter] = useState("Semua");
   const [statusFilter, setStatusFilter] = useState("Semua");
   const [tahapFilter, setTahapFilter] = useState("Semua");
@@ -377,6 +391,12 @@ export default function Projects() {
                       <span className="block">
                         <p className="font-semibold text-navy-900">{p.vessel}</p>
                         <p className="font-mono text-xs text-steel-500">{p.id}</p>
+                        {(invoicesByProject.get(String(p.id)) ?? []).map((iv) => (
+                          <p key={iv.no} className="text-[11px] text-steel-500">
+                            {S.prjInvRef.replace("{a}", iv.no)}
+                            {iv.label && iv.label.trim().toLowerCase() !== String(p.vessel ?? "").trim().toLowerCase() ? ` · ${iv.label}` : ""}
+                          </p>
+                        ))}
                       </span>
                     </td>
                     <td className="td text-steel-600">{p.client}</td>
