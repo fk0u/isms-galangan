@@ -82,7 +82,13 @@ export default function DeviceLogs() {
 
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col text-xs text-steel-500">{E.logFrom}
-          <input type="date" className="input mt-1 w-auto" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+          <input type="date" className="input mt-1 w-auto" value={from} max={todayWita()} onChange={(e) => {
+            // "Dari" dulu dibatasi max=Sampai, sehingga bulan setelah "Sampai" (mis. Desember)
+            // tidak bisa dipilih. Sekarang bebas sampai hari ini; "Sampai" ikut maju bila perlu.
+            const v = e.target.value;
+            setFrom(v);
+            if (v && v > to) setTo(v);
+          }} />
         </label>
         <label className="flex flex-col text-xs text-steel-500">{E.logTo}
           <input type="date" className="input mt-1 w-auto" value={to} min={from} max={todayWita()} onChange={(e) => setTo(e.target.value)} />
