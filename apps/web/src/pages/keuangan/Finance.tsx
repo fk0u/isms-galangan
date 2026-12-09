@@ -5243,10 +5243,15 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
           <p className="rounded-lg bg-surface px-3 py-2 text-xs text-steel-600">{S.previewNo} <strong className="font-mono text-navy-900">{invPreview}</strong> {S.previewType.replace("{a}", invForm.billingType)}{invTotal > approveThreshold ? <span className="ml-2"><Badge tone="amber">{S.needDirectorApprove}</Badge></span> : ""}</p>
           <FormGrid>
             <Field label={S.colProyek} required>
-              <Select className="input" value={invForm.project} onChange={(e) => setInv("project", e.target.value)}>
-                <option value="">{S.selectProject}</option>
-                {projectsVisible.map((p) => <option key={p.id} value={p.id}>{p.id} · {p.vessel} · {p.client}</option>)}
-              </Select>
+              {/* Bisa diketik: nama kapal ATAU kode proyek. Nama proyek bisa sama
+                  setelah diedit, jadi kode proyek ikut ditampilkan dan dicari. */}
+              <SearchSelect
+                value={invForm.project}
+                onChange={(v) => setInv("project", v)}
+                options={projectsVisible.map((p) => ({ value: String(p.id), label: `${String(p.vessel ?? "")} · ${String(p.id)}`, subLabel: String(p.client ?? "") }))}
+                placeholder={S.selectProject}
+                ariaLabel={S.colProyek}
+              />
             </Field>
             <Field label={S.billingTypeLabel}>
               <Select className="input" value={invForm.billingType} onChange={(e) => setInv("billingType", e.target.value)}>
