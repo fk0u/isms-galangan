@@ -966,7 +966,7 @@ export function SortTh({
       >
         {label}
         <span className={`text-[10px] ${active ? "text-ocean-600" : "text-steel-300"}`} aria-hidden>
-          {active ? (sort.dir === "asc" ? "â–²" : "â–¼") : "⇅"}
+          {active ? (sort.dir === "asc" ? "▲" : "▼") : "⇅"}
         </span>
       </button>
     </th>
