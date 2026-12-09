@@ -176,10 +176,15 @@
     z-index: 10;
     box-shadow: inset 0 -1px 0 #e2e8f0;
   }
-  :where(div.overflow-x-auto:has(> table)),
-  :where(div.overflow-x-auto:has(> * > table)) {
-    overflow-y: auto;
-    max-height: min(72vh, 44rem);
+  /* Batas tinggi (scroll di dalam tabel) hanya di layar lebar. Di HP, scroll
+   * bertingkat membuat jari menggulir isi tabel, bukan halaman, dan menyisakan
+   * ruang kosong di bawah tabel. */
+  @media (min-width: 768px) {
+    :where(div.overflow-x-auto:has(> table)),
+    :where(div.overflow-x-auto:has(> * > table)) {
+      overflow-y: auto;
+      max-height: min(72vh, 44rem);
+    }
   }
   .td {
     @apply px-3 py-3 text-sm text-steel-700 align-middle;
@@ -355,13 +360,3 @@
   }
 }
 
-/* Tabel lebar: scrollbar horizontal dulu hanya ada di dasar tabel, jadi pengguna
- * harus scroll ke paling bawah untuk menggeser kolom. Bungkus tabel dibatasi
- * setinggi layar supaya scrollbar samping selalu terlihat; thead yang sudah
- * sticky ikut menempel di atas. */
-@media (min-width: 768px) {
-  .overflow-x-auto:has(> table) {
-    max-height: calc(100dvh - 8rem);
-    overflow-y: auto;
-  }
-}
