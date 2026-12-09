@@ -50,6 +50,7 @@ export default function ProjectAddModal({
   employees,
   docks,
   add,
+  editing,
 }: {
   open: boolean;
   onClose: () => void;
@@ -60,16 +61,36 @@ export default function ProjectAddModal({
   employees: StoreItem[];
   docks?: StoreItem[];
   add: (collection: any, item: any, meta?: any) => Promise<StoreItem>;
+  /** Bila diisi, modal menjadi "Edit Proyek": kode tetap, tanpa Progress &
+   *  ruang lingkup (diubah di detail proyek), nilai kontrak diketik langsung. */
+  editing?: StoreItem | null;
 }) {
   const { user } = useAuth();
   const { locale } = useT();
-  const { branch: storeBranch } = useStore();
+  const { branch: storeBranch, update } = useStore();
+  const isEdit = !!editing;
   const activeBranch = (user?.branch && user.branch !== "SEMUA") ? user.branch : (storeBranch || "Samarinda");
 
   const [form, setForm] = useState(emptyForm);
   const [scopeRows, setScopeRows] = useState([{ service: "", harga: "", deskripsi: "" }]);
   const [showClientModal, setShowClientModal] = useState(false);
   const [createdGuide, setCreatedGuide] = useState<{ id: string; vessel: string } | null>(null);
+
+  // Isi form dari proyek yang diedit setiap kali modal dibuka.
+  useEffect(() => {
+    if (!open || !editing) return;
+    setForm({
+      ...emptyForm,
+      vessel: String(editing.vessel ?? ""),
+      type: String(editing.type ?? "New Build"),
+      client: String(editing.client ?? ""),
+      plannedDockId: String(editing.plannedDockId ?? ""),
+      start: String(editing.start ?? ""),
+      end: String(editing.end ?? ""),
+      budget: String(Number(editing.budget) || ""),
+      manager: String(editing.manager ?? ""),
+    });
+  }, [open, editing]);
 
   const totalScopePrice = useMemo(
     () => scopeRows.reduce((sum, r) => sum + (parseRupiah(r.harga) || 0), 0),
@@ -143,12 +164,56 @@ export default function ProjectAddModal({
     return `${prefix}-${year}-${String(max + 1).padStart(3, "0")}`;
   };
 
-  const codePreview = nextProjectCode(form.type, form.start);
+  const codePreview = isEdit ? String(editing?.id ?? "") : nextProjectCode(form.type, form.start);
 
   const close = () => {
     setForm(emptyForm);
     setScopeRows([{ service: "", harga: "", deskripsi: "" }]);
     onClose();
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    if (!form.vessel.trim() || !form.client.trim()) { toast(S.prjToastVesselClient, "info"); return; }
+    if (!form.start || !form.end) { toast(S.prjToastDatesReq, "info"); return; }
+    if (form.end < form.start) { toast(S.prjToastDateOrder, "info"); return; }
+    const budget = parseRupiah(form.budget);
+    if (!Number.isFinite(budget) || budget <= 0) { toast(S.prjToastBudget, "info"); return; }
+    if (!form.manager) { toast(S.prjToastPm, "info"); return; }
+    if (form.type === "New Build" && projects.some((p) => String(p.id) !== String(editing.id) && String(p.vessel ?? "").trim().toLowerCase() === form.vessel.trim().toLowerCase() && String(p.type) === "New Build")) {
+      toast(S.prjToastDup, "info");
+      return;
+    }
+    if (!vesselExists) {
+      const loa = Number(form.vesselLoa);
+      if (!Number.isFinite(loa) || loa <= 0) { toast(S.prjToastLoa, "info"); return; }
+      if (!form.vesselType.trim()) { toast(S.prjToastVType, "info"); return; }
+    }
+    try {
+      // Kode proyek (id) sengaja tidak diubah: dipakai sebagai referensi oleh WO, PO, invoice, dll.
+      await update("projects", String(editing.id), {
+        vessel: form.vessel.trim(),
+        type: form.type,
+        client: form.client.trim(),
+        plannedDockId: form.plannedDockId || "",
+        start: form.start,
+        end: form.end,
+        budget,
+        manager: form.manager,
+      });
+      if (!vesselExists) {
+        await add("vessels", {
+          name: form.vessel.trim(), type: form.vesselType.trim(), class: "BKI", flag: "Indonesia",
+          owner: form.client.trim(), loa: Number(form.vesselLoa), beam: 0, draft: 0,
+          status: form.type === "New Build" ? "Dalam Pembangunan" : "Dalam Docking",
+          certificates: [], history: [{ date: form.start, event: "Proyek diubah", type: "Kontrak" }],
+        }, { action: "mendaftarkan kapal", target: form.vessel.trim(), module: "Kapal" });
+      }
+      toast(S.prjToastUpdated.replace("{a}", String(editing.id)));
+      close();
+    } catch {
+      toast(S.prjToastSaveFail.replace("{a}", String(editing.id)), "info");
+    }
   };
 
   const save = async () => {
@@ -239,19 +304,19 @@ export default function ProjectAddModal({
       <Modal
         open={open}
         onClose={close}
-        title={S.prjNew}
-        subtitle={S.prjModalSub}
+        title={isEdit ? S.prjEditTitle.replace("{a}", String(editing?.id ?? "")) : S.prjNew}
+        subtitle={isEdit ? S.prjEditSub : S.prjModalSub}
         wide
         footer={
           <>
             <button className="btn-secondary" onClick={close}>{S.cancelBtn}</button>
-            <AsyncButton className="btn-primary" onAction={save}>{S.prjSave}</AsyncButton>
+            <AsyncButton className="btn-primary" onAction={isEdit ? saveEdit : save}>{S.prjSave}</AsyncButton>
           </>
         }
       >
         <div className="space-y-3">
           <p className="text-xs text-steel-500">
-            {S.prjCodeAuto}<span className="font-mono font-semibold text-navy-900">{codePreview}</span>
+            {isEdit ? S.prjCodeLabel : S.prjCodeAuto}<span className="font-mono font-semibold text-navy-900">{codePreview}</span>
           </p>
           <FormGrid>
             <Field label={S.prjVesselName} required>
@@ -294,11 +359,13 @@ export default function ProjectAddModal({
                 <option>Retrofit</option>
               </Select>
             </Field>
-            <Field label={S.prjInitStage}>
-              <Select className="input" value={form.tahap} onChange={(e) => setF("tahap", e.target.value)}>
-                {TAHAP_V2.map((t) => <option key={t} value={t}>{tahapLabel(t, locale)}</option>)}
-              </Select>
-            </Field>
+            {!isEdit && (
+              <Field label={S.prjInitStage}>
+                <Select className="input" value={form.tahap} onChange={(e) => setF("tahap", e.target.value)}>
+                  {TAHAP_V2.map((t) => <option key={t} value={t}>{tahapLabel(t, locale)}</option>)}
+                </Select>
+              </Field>
+            )}
             <Field label={S.prjPlannedDock}>
               <SearchSelect
                 value={form.plannedDockId}
@@ -331,6 +398,11 @@ export default function ProjectAddModal({
               </FormGrid>
             </div>
           )}
+          {isEdit ? (
+            <Field label={S.prjBudget} required>
+              <MoneyInput className="input" value={form.budget} onChange={(v) => setF("budget", v)} placeholder="Rp 0" />
+            </Field>
+          ) : (<>
           <Field label={S.prjBudget} hint={locale === "en" ? "Project value is automatically calculated from the scope items below" : "Nilai proyek otomatis dihitung dari rincian harga ruang lingkup pekerjaan di bawah"} required>
             <MoneyInput
               className="input bg-steel-50/80 font-semibold text-navy-900 cursor-not-allowed"
@@ -391,6 +463,7 @@ export default function ProjectAddModal({
               ))}
             </div>
           </div>
+          </>)}
         </div>
       </Modal>
 

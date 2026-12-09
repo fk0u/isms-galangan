@@ -400,7 +400,7 @@ export default function Inventory() {
     "inventory", "movements", "projects", "requisitions",
     "documents", "settings", "purchaseOrders", "payables", "warehouses", "materialRequests", "spareparts",
     "bomItems", "vendors",
-    "employees",
+    "employees", "subcontractors", "vessels",
 ];
   useModuleSync(INV_COLS);
   /* INV-01: tanpa tombol "Muat ulang". Selama realtime (F4-03) belum ada,

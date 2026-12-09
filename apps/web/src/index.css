@@ -354,3 +354,14 @@
     background-position: 1300px 0;
   }
 }
+
+/* Tabel lebar: scrollbar horizontal dulu hanya ada di dasar tabel, jadi pengguna
+ * harus scroll ke paling bawah untuk menggeser kolom. Bungkus tabel dibatasi
+ * setinggi layar supaya scrollbar samping selalu terlihat; thead yang sudah
+ * sticky ikut menempel di atas. */
+@media (min-width: 768px) {
+  .overflow-x-auto:has(> table) {
+    max-height: calc(100dvh - 8rem);
+    overflow-y: auto;
+  }
+}
