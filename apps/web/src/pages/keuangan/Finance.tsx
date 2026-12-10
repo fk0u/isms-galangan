@@ -4862,7 +4862,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                     {locale === "en" ? "Reported - locked" : "Lapor - terkunci"}
                   </span>
                 )}
-                <div className="ml-auto flex gap-2">
+                <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
                   <AsyncButton className="btn-secondary text-xs" onAction={exportEfaktur}>{S.exportEfaktur}</AsyncButton>
                   <AsyncButton className="btn-primary text-xs" onAction={exportSptPdf}>{S.exportSptPdf}</AsyncButton>
                 <AsyncButton className="btn-secondary text-xs" onAction={exportSpt}>{S.exportSpt}</AsyncButton>
