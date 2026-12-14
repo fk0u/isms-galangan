@@ -25,5 +25,6 @@ Format: konteks → opsi → keputusan → konsekuensi. ADR tidak diedit setelah
 | [0023](0023-arsip-tutup-buku.md) | Arsip tutup buku sebagai snapshot immutable di tabel khusus | Accepted |
 | [0024](0024-relasi-lunak-dijaga-server.md) | Relasi lunak (berbasis nama) dijaga di server: delete-guard & kaskade ganti nama | Accepted |
 | [0025](0025-mesin-absensi-dikelola-website.md) | Mesin absensi dikelola dari website: ID mesin karyawan + antrean perintah | Accepted |
+| [0026](0026-arsip-dokumen-otomatis-dari-modul-sumber.md) | Arsip dokumen otomatis dari modul sumber | Proposed |
 
 Template ADR baru: salin [`template.md`](template.md).

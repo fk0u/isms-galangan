@@ -39,6 +39,20 @@ export const DOC_TYPES = [
 export type DocType = (typeof DOC_TYPES)[number];
 
 /**
+ * Jenis yang HANYA diisi server dari modul sumbernya (services/api/src/docArchive.ts):
+ * surat HR, surat cuti disetujui, BAST, SPK, PO, garansi, kwitansi termin.
+ * Sengaja tidak masuk DOC_TYPES supaya form unggah manual tidak menawarkannya -
+ * dokumen ini lahir dari modulnya sendiri, register hanya mencerminkan.
+ * Invoice dan Penawaran sudah ada di DOC_TYPES karena memang juga bisa diunggah manual.
+ */
+export const ARCHIVE_SOURCE_TYPES = ["Surat HR", "Surat Cuti", "BAST", "SPK", "PO", "Garansi", "Kwitansi"] as const;
+
+/** Baris register yang dicerminkan otomatis dari modul sumber dan sumbernya masih ada. */
+export function isLiveArchiveMirror(d: StoreItem): boolean {
+  return typeof d.sourceTable === "string" && d.sourceTable !== "" && d.sourceDeleted !== true;
+}
+
+/**
  * Sub-tipe disimpan sebagai field TERPISAH, bukan digabung ke `type`:
  * `type` menentukan prefix nomor dokumen (PREFIX) dan masa retensi (RETENSI).
  * Menggabungkannya akan mengganti CTR/SRT jadi "SRT-K3" dsb dan membuat nomor
