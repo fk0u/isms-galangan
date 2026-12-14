@@ -25,13 +25,15 @@ import { docAttachment, docFileNameOf, docUrlOf, looksLikeUrl } from "../../util
 import { n_dry } from "../../i18n/n_dry";
 import { useT } from "../../i18n/LanguageContext";
 import { monthAxis, monthKeyOf } from "../../utils/monthAxis";
-import { DOC_TYPES, NEEDS_QC_LINK, qcCertCandidates, subTypesOf } from "../../utils/docTypes";
+import { ARCHIVE_SOURCE_TYPES, DOC_TYPES, NEEDS_QC_LINK, isLiveArchiveMirror, qcCertCandidates, subTypesOf } from "../../utils/docTypes";
 import { BoqDetailModal } from "./BoqDetailModal";
 import { usePdfDoc } from "../../components/usePdfDoc";
 import { Select } from "../../components/inputs/Select";
 
 const TYPES: readonly string[] = DOC_TYPES;
-const FILTERS = ["Semua", ...TYPES, "Arsip"];
+/* Jenis arsip otomatis ikut jadi filter supaya surat HR, SPK, dll. bisa dicari
+   per jenis walau tidak bisa dibuat manual dari form ini. */
+const FILTERS = ["Semua", ...TYPES, ...ARCHIVE_SOURCE_TYPES, "Arsip"];
 
 /* Item 5e revisi 2 Oktober: sub-tipe dokumen.
  *
@@ -1015,7 +1017,22 @@ const doExport = () => {
                           </button>
                         </>
                       ) : (
-                        <button className="rounded-lg p-1.5 text-steel-500 hover:bg-steel-100" title={S.detailBtn} aria-label={S.detailOf.replace("{a}", String(d.id))} onClick={() => openDetail(d)}><Eye className="h-4 w-4" /></button>
+                        <>
+                          <button className="rounded-lg p-1.5 text-steel-500 hover:bg-steel-100" title={S.detailBtn} aria-label={S.detailOf.replace("{a}", String(d.id))} onClick={() => openDetail(d)}><Eye className="h-4 w-4" /></button>
+                          {isLiveArchiveMirror(d) && typeof d.pdfKind === "string" && (
+                            /* Arsip otomatis tidak menyimpan berkas: PDF dirakit server dari
+                               baris sumbernya, jadi isinya selalu sama dengan modul asal. */
+                            <button
+                              type="button"
+                              className="rounded-lg p-1.5 text-steel-600 hover:bg-steel-100"
+                              title={S.archivePrintSource}
+                              aria-label={S.archivePrintSource}
+                              onClick={() => { void boqPdf.request({ kind: String(d.pdfKind), id: String(d.sourceId), locale }, `${String(d.type)}-${String(d.sbRef ?? d.sourceId).replace(/[/\\]/g, "-")}`, false); }}
+                            >
+                              <Printer className="h-4 w-4" />
+                            </button>
+                          )}
+                        </>
                       )}
                       {/* Sel aksi tabel arsip hanya punya Detail - tidak ada
                           tombol Pratinjau lagi (item 14 revisi 2 Oktober).
@@ -1040,14 +1057,14 @@ const doExport = () => {
                           {canWriteDocs && (
                             <button className="rounded-lg p-1.5 text-teal-600 hover:bg-teal-50" title={S.actRestore} aria-label={S.actRestoreOf.replace("{a}", String(d.id))} onClick={async () => { try { await update("documents", d.id, { archived: false }); log("memulihkan dokumen dari arsip", d.id, "Dokumen"); toast(S.tRestored.replace("{a}", String(d.id))); } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); } }}><RotateCcw className="h-4 w-4" /></button>
                           )}
-                          {canDeleteDocs && (
+                          {canDeleteDocs && !isLiveArchiveMirror(d) && (
                             <button className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50" title={S.actDeletePerm} aria-label={S.actDeletePermOf.replace("{a}", String(d.id))} onClick={() => openDelete(d)}><Trash2 className="h-4 w-4" /></button>
                           )}
                         </>
                       ) : (
                         <>
                           {/* Quick Action: Trigger Ajukan Dokumen bila berstatus Draft */}
-                          {canWriteDocs && String(d.status) === "Draft" && (
+                          {canWriteDocs && !isLiveArchiveMirror(d) && String(d.status) === "Draft" && (
                             <button
                               className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
                               title={S.docActionBtnSubmitNow}
@@ -1065,7 +1082,7 @@ const doExport = () => {
                             </button>
                           )}
                           {/* Quick Action: Trigger Approve Dokumen bila berstatus Diajukan / Menunggu Approval */}
-                          {canWriteDocs && (String(d.status) === "Diajukan" || String(d.status) === "Menunggu Approval" || String(d.status) === "Dalam Review" || d.approvalStatus === "Menunggu Approval") && (
+                          {canWriteDocs && !isLiveArchiveMirror(d) && (String(d.status) === "Diajukan" || String(d.status) === "Menunggu Approval" || String(d.status) === "Dalam Review" || d.approvalStatus === "Menunggu Approval") && (
                             <button
                               className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
                               title={S.docActionBtnApproveNow}
@@ -1085,7 +1102,10 @@ const doExport = () => {
                           )}
                           {canWriteDocs && (
                             <>
-                              <button className="rounded-lg p-1.5 text-steel-500 hover:bg-steel-100" title={S.actEdit} aria-label={S.actEditOf.replace("{a}", String(d.id))} onClick={() => openEdit(d)}><Pencil className="h-4 w-4" /></button>
+                              {/* Isi arsip otomatis dikelola modul sumber; ubah dari sana. */}
+                              {!isLiveArchiveMirror(d) && (
+                                <button className="rounded-lg p-1.5 text-steel-500 hover:bg-steel-100" title={S.actEdit} aria-label={S.actEditOf.replace("{a}", String(d.id))} onClick={() => openEdit(d)}><Pencil className="h-4 w-4" /></button>
+                              )}
                               <button className="rounded-lg p-1.5 text-steel-500 hover:bg-steel-100" title={S.actArchive} aria-label={S.actArchiveOf.replace("{a}", String(d.id))} onClick={() => openArchive(d)}><Archive className="h-4 w-4" /></button>
                             </>
                           )}

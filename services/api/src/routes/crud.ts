@@ -21,6 +21,7 @@ import { loanOverlapError } from "../bookingGuard.js";
 import { dockFitError, dockLimitError } from "../dockFit.js";
 import { scopedProjectIds } from "../teamScope.js";
 import { hiddenDocTypes } from "../moduleAccess.js";
+import { archiveAfterWrite, archiveDeleteError, archiveMarkerError, hiddenArchiveSources } from "../docArchive.js";
 import { cacheGeneration, cacheGet, cachePut } from "../listCache.js";
 import { checklistHook } from "../scoring.js";
 import { changeOrderDeleteError, changeOrderGuardError, normalizeNewChangeOrder } from "../changeOrders.js";
@@ -374,8 +375,16 @@ async function rowVisibleToUser(table: string, row: Row, user: Parameters<typeof
   if (table === "documents") {
     // #288: dokumen hanya untuk role terkait jenisnya.
     let type = "";
-    try { type = String((JSON.parse(row.data) as { type?: unknown }).type ?? ""); } catch { /* data rusak: biarkan */ }
-    if ((await hiddenDocTypes((user as { role?: string } | undefined)?.role)).includes(type)) return false;
+    let sourceTable = "";
+    try {
+      const d = JSON.parse(row.data) as { type?: unknown; sourceTable?: unknown };
+      type = String(d.type ?? "");
+      sourceTable = String(d.sourceTable ?? "");
+    } catch { /* data rusak: biarkan */ }
+    const role = (user as { role?: string } | undefined)?.role;
+    if ((await hiddenDocTypes(role)).includes(type)) return false;
+    // Arsip otomatis mengikuti izin baca koleksi sumbernya (docArchive.ts).
+    if (sourceTable !== "" && (await hiddenArchiveSources(role)).includes(sourceTable)) return false;
   }
   return true;
 }
@@ -431,7 +440,8 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     const scopeForKey = table === "projects" ? await scopedProjectIds(req.user) : null;
     const branchForKey = branchScoped ? ownBranch : "*";
     const hiddenDocs = table === "documents" ? await hiddenDocTypes(req.user?.role) : [];
-    const cacheKey = `${table}|${req.url}|branch:${branchForKey}|${scopeForKey === null ? "*" : [...scopeForKey].sort().join(",")}|doc:${hiddenDocs.join(",")}`;
+    const hiddenSources = table === "documents" ? await hiddenArchiveSources(req.user?.role) : [];
+    const cacheKey = `${table}|${req.url}|branch:${branchForKey}|${scopeForKey === null ? "*" : [...scopeForKey].sort().join(",")}|doc:${hiddenDocs.join(",")}|src:${hiddenSources.join(",")}`;
     const sendCached = (e: { etag: string; json: string }) => {
       reply.header("ETag", e.etag).header("Cache-Control", "private, no-cache");
       if (req.headers["if-none-match"] === e.etag) return reply.status(304).send();
@@ -461,6 +471,12 @@ export function registerCrud(app: FastifyInstance, table: string): void {
       const typeExpr = getDialect() === "mysql" ? "JSON_UNQUOTE(JSON_EXTRACT(data, '$.type'))" : "json_extract(data, '$.type')";
       where.push(`COALESCE(${typeExpr}, '') NOT IN (${hiddenDocs.map(() => "?").join(", ")})`);
       params.push(...hiddenDocs);
+    }
+    // Arsip otomatis dari koleksi yang tidak boleh dibaca role ini ikut disaring.
+    if (hiddenSources.length > 0) {
+      const srcExpr = getDialect() === "mysql" ? "JSON_UNQUOTE(JSON_EXTRACT(data, '$.sourceTable'))" : "json_extract(data, '$.sourceTable')";
+      where.push(`COALESCE(${srcExpr}, '') NOT IN (${hiddenSources.map(() => "?").join(", ")})`);
+      params.push(...hiddenSources);
     }
     /* Filter kesetaraan per field: `?where.projectId=PRJ-001&where.status=Draft`
        (REST API, revisi 18 Okt). Nama field divalidasi ketat sebelum masuk path JSON. */
@@ -571,6 +587,8 @@ export function registerCrud(app: FastifyInstance, table: string): void {
       rowData.user = requestActor(req);
     }
     // ADR-0006: surat BoQ terkunci & unik (projectId, number, revision).
+    const markerCreate = archiveMarkerError(table, null, rowData);
+    if (markerCreate) return reply.status(422).send(fail(markerCreate, "UNPROCESSABLE"));
     const createLock = await boqLockError(table, null, rowData);
     if (createLock) return reply.status(409).send(fail(createLock, "LOCKED"));
     const isSeedImport = process.env.SEED_IMPORT === "1" || isSeedImportRequest(req);
@@ -644,6 +662,8 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     // Baris BoQ baru mengubah total & jumlah item surat di register Dokumen.
     if (table === "boq") await resyncBoqDocument(String(rowData.boqDocId ?? ""), requestActor(req));
     if (table === "purchaseOrders") await ensurePayableOnApproval(id as string, {}, rowData, requestActor(req), requestIp(req));
+    // Revisi 14 Des: surat/dokumen dari modul sumber selalu masuk register Dokumen.
+    await archiveAfterWrite(table, id as string, req.log);
     return reply.status(201).send(ok({ id, branch, data: rowData, updated_at: now }));
   });
 
@@ -693,6 +713,8 @@ export function registerCrud(app: FastifyInstance, table: string): void {
        jadi tidak valid - padahal POST kekotak yang sama ditolak 422. */
     const domainError = assertDomain(table, merged);
     if (domainError) return reply.status(422).send(fail(domainError, "UNPROCESSABLE"));
+    const markerPatch = archiveMarkerError(table, oldData, parsed.data.data);
+    if (markerPatch) return reply.status(422).send(fail(markerPatch, "UNPROCESSABLE"));
     const changedDates = parsed.data.data !== undefined && (
       Object.hasOwn(parsed.data.data, "startDate") || Object.hasOwn(parsed.data.data, "endDate")
     );
@@ -840,6 +862,7 @@ export function registerCrud(app: FastifyInstance, table: string): void {
         await resyncBoqDocument(docId, requestActor(req));
       }
     }
+    await archiveAfterWrite(table, id, req.log);
     return ok({ id, branch, data: merged, updated_at: now });
   });
 
@@ -865,6 +888,10 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     const spkDelete = spkLockError(table, toJson(doomed).data as Record<string, unknown>, null, req.user?.role);
     if (spkDelete) return reply.status(403).send(fail(spkDelete, "FORBIDDEN"));
     if (deleteLock) return reply.status(409).send(fail(deleteLock, "LOCKED"));
+    if (table === "documents") {
+      const archiveLock = archiveDeleteError(toJson(doomed).data as Record<string, unknown>);
+      if (archiveLock) return reply.status(409).send(fail(archiveLock, "LOCKED"));
+    }
     const usages = await findUsages(table, id);
     if (usages.length > 0) {
       return reply
@@ -912,6 +939,8 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     }
     if (table === "boqDocs") await resyncBoqDocument(id, requestActor(req));
     if (table === "boq") await resyncBoqDocument(String((toJson(doomed).data as Record<string, unknown>).boqDocId ?? ""), requestActor(req));
+    // Sumber dihapus: arsipnya dipertahankan dan ditandai, bukan ikut hilang.
+    await archiveAfterWrite(table, id, req.log);
     return ok({ id, deleted: true });
   });
 }

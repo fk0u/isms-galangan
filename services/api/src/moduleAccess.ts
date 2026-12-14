@@ -146,6 +146,16 @@ export const DOC_TYPE_MODULES: Record<string, ModuleKey[]> = {
   "Surat Jalan": ["inventori", "procurement"],
   "Tanda Terima": ["inventori", "procurement"],
   BoQ: ["proyek", "crm"],
+  /* Jenis dari arsip otomatis (docArchive.ts). Selain modul ini, baris
+     cerminan juga disembunyikan bila role tidak boleh membaca koleksi
+     sumbernya (hiddenArchiveSources). */
+  "Surat HR": ["sdm"],
+  "Surat Cuti": ["sdm", "absensi"],
+  BAST: ["proyek"],
+  SPK: ["subkontraktor", "proyek"],
+  PO: ["procurement"],
+  Garansi: ["qc", "proyek"],
+  Kwitansi: ["crm", "keuangan", "subkontraktor"],
 };
 
 /** Jenis dokumen yang TIDAK boleh dilihat role ini (kosong = semua boleh). */
