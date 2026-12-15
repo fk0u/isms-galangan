@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, ScrollText, FileText, Eye, Pencil, Trash2, Archive, RotateCcw, Download, Upload, FolderTree, Paperclip, History, Link2, GitBranch, Table2, Printer, AlertCircle, CheckCircle2, Send, Check } from "lucide-react";
+import { Plus, ScrollText, FileText, Eye, Pencil, Trash2, Archive, RotateCcw, Download, Upload, FolderTree, Paperclip, History, Link2, GitBranch, Table2, Printer, AlertCircle, CheckCircle2, Send, Check, Loader2 } from "lucide-react";
+import { pdfServerReady, renderPdf } from "../../services/pdfClient";
 import { FlowTree, type FlowNode } from "../../components/FlowTree";
 import { n_tree } from "../../i18n/n_tree";
 import { Card, PageHeader, Badge, KpiCard, Modal, Field, FormGrid, ConfirmModal, SortTh, toggleSort, sortRows, toast, StatusBadge, usePager, AsyncButton, EntityPicker, SearchBox, rowMatches } from "../../components/ui";
@@ -155,6 +156,25 @@ function docHay(d: StoreItem): string {
 function attachFields(typed: string): { fileUrl?: string; fileName?: string } {
   if (typed === "") return {};
   return looksLikeUrl(typed) ? { fileUrl: typed } : { fileName: typed };
+}
+
+/** Pratinjau PDF hasil render server untuk dokumen arsip tanpa berkas. */
+function SourcePdfPreview({ kind, id, locale }: { kind: string; id: string; locale: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let made: string | null = null;
+    setUrl(null); setErr(false);
+    if (!pdfServerReady()) { setErr(true); return; }
+    renderPdf({ kind, id, locale })
+      .then((r) => { made = r.url; if (alive) setUrl(r.url); else URL.revokeObjectURL(r.url); })
+      .catch(() => { if (alive) setErr(true); });
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [kind, id, locale]);
+  if (err) return <p className="text-xs text-steel-400">{locale === "en" ? "Preview unavailable - use the print button." : "Pratinjau tidak tersedia - gunakan tombol cetak."}</p>;
+  if (!url) return <p className="flex items-center gap-2 text-xs text-steel-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />{locale === "en" ? "Loading document…" : "Memuat dokumen…"}</p>;
+  return <iframe title={kind} src={url} className="h-[70vh] w-full rounded-lg border border-steel-200" />;
 }
 
 export default function Documents() {
@@ -872,7 +892,7 @@ const doExport = () => {
 
         {/* Quick type tabs */}
         <div className="flex flex-wrap items-center gap-1">
-          {(["Semua", "Perlu Tindakan", "BoQ", "Kontrak", "Sertifikat", "Laporan", "Arsip"] as const).map((tab) => {
+          {(["Semua", "Perlu Tindakan", "BoQ", "Invoice", "Kontrak", "Sertifikat", "Laporan", "Arsip"] as const).map((tab) => {
             const isActive = type === tab;
             const count = tab === "Arsip"
               ? archived.length
@@ -1351,6 +1371,12 @@ const doExport = () => {
               </div>
             </dl>
             <h4 className="mb-2 mt-4 text-sm font-semibold text-navy-900">{S.previewTitle}</h4>
+            {/* Arsip otomatis (invoice, PO, penawaran, dst.) tidak punya berkas:
+                isinya dirakit server dari baris sumber, jadi pratinjau memakai
+                PDF itu supaya isi dokumen tetap terlihat langsung. */}
+            {docUrlOf(detail) === "" && isLiveArchiveMirror(detail) && typeof detail.pdfKind === "string" ? (
+              <SourcePdfPreview kind={String(detail.pdfKind)} id={String(detail.sourceId)} locale={locale} />
+            ) : (
             <DocumentPreviewPanel
               doc={{
                 title: String(detail.title),
@@ -1359,6 +1385,7 @@ const doExport = () => {
                 subtitle: `${detail.id} · ${detail.type}`,
               }}
             />
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               <button className="btn-secondary text-xs" onClick={() => toggleCopy(detail)}>
                 {String(detail.docCopy ?? "Terkendali") === "Salinan" ? S.toControlled : S.toCopy}
