@@ -374,8 +374,8 @@ export default function AppShell() {
             ...(vsl ?? []).slice(0, 2).map((v) => ({
               label: String(v.name ?? v.id), sub: String(v.type ?? v.imo ?? ""), to: `/kapal/${v.id}`, kind: "Kapal",
             })),
-            ...(doc ?? []).slice(0, 2).map((d) => ({
-              label: String(d.title ?? d.id), sub: `${d.type ?? ""} · ${d.project ?? ""}`, to: "/dokumen", kind: "Dokumen",
+            ...(doc ?? []).slice(0, 3).map((d) => ({
+              label: String(d.title ?? d.id), sub: `${d.id} · ${d.type ?? ""} · ${d.project ?? ""}`, to: `/dokumen?doc=${encodeURIComponent(String(d.id))}`, kind: "Dokumen",
             })),
             ...(vnd ?? []).slice(0, 2).map((v) => ({
               label: String(v.name ?? v.id), sub: String(v.cat ?? ""), to: "/procurement", kind: "Vendor",
@@ -404,6 +404,12 @@ export default function AppShell() {
         .filter((v) => `${v.name} ${v.imo ?? ""} ${v.owner ?? ""}`.toLowerCase().includes(query))
         .slice(0, 2)
         .map((v) => ({ label: v.name, sub: String(v.type ?? v.imo ?? ""), to: `/kapal/${v.id}`, kind: "Kapal" })),
+      /* Dokumen: cocokkan judul, nomor, proyek, nama berkas, dan teks OCR
+         supaya isi dokumen yang sudah diekstrak ikut bisa dicari. */
+      ...(data.documents ?? [])
+        .filter((d) => !d.archived && `${d.title ?? ""} ${d.id} ${d.project ?? ""} ${d.vessel ?? ""} ${d.type ?? ""} ${d.fileName ?? ""} ${d.ocrText ?? ""}`.toLowerCase().includes(query))
+        .slice(0, 3)
+        .map((d) => ({ label: String(d.title ?? d.id), sub: `${d.id} · ${d.type ?? ""} · ${d.project ?? ""}`, to: `/dokumen?doc=${encodeURIComponent(String(d.id))}`, kind: "Dokumen" })),
       ...data.invoices
         .filter((i) => `${i.id} ${i.client}`.toLowerCase().includes(query))
         .slice(0, 2)
@@ -421,7 +427,7 @@ export default function AppShell() {
         .slice(0, 2)
         .map((e) => ({ label: e.name, sub: `${e.role} · ${e.dept}`, to: "/sdm", kind: "Karyawan" })),
     ];
-  }, [query, data.projects, data.vessels, data.invoices, data.purchaseOrders, data.quotations, data.employees]);
+  }, [query, data.projects, data.vessels, data.documents, data.invoices, data.purchaseOrders, data.quotations, data.employees]);
 
   const hits: Hit[] = remoteSearchable && remoteHits !== null ? remoteHits : localHits;
 
