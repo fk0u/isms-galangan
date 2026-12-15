@@ -8,7 +8,8 @@ import { FilterPopover } from "../../components/FilterPopover";
 import { useAuth, hasPermission } from "../../auth/auth";
 import { useStore, type StoreItem, type CollectionKey } from "../../data/store";
 import { useModuleSync } from "../../data/useModuleSync";
-import { DocumentPreviewCell, DocumentPreviewPanel, InlineDocPreview } from "../../components/DocumentPreview";
+import { DocumentPreviewCell, DocumentPreviewModal, DocumentPreviewPanel, InlineDocPreview, type PreviewDoc } from "../../components/DocumentPreview";
+import { useSearchParams } from "react-router-dom";
 import { isBackendConfigured } from "../../services/http";
 import { ocrImageUrl } from "../../services/upload";
 import { uploadFile } from "../../services/upload";
@@ -177,6 +178,9 @@ export default function Documents() {
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<StoreItem | null>(null);
   const [detail, setDetail] = useState<StoreItem | null>(null);
+  /* Pratinjau cepat dari cabang lampiran di pohon: isi berkas langsung tampil
+     tanpa harus membuka detail dokumen dulu. */
+  const [quickPreview, setQuickPreview] = useState<PreviewDoc | null>(null);
   const [boqModalDoc, setBoqModalDoc] = useState<StoreItem | null>(null);
   const [ocrText, setOcrText] = useState("");
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -368,7 +372,8 @@ const ownerOptions = useMemo(() => employeeOptions(data.employees, { withNip: tr
         const file = docFileNameOf(d);
         const branches: FlowNode[] = [];
         if (docUrlOf(d) !== "" || file !== "") {
-          branches.push({ id: `${String(d.id)}:file`, kind: "leaf", icon: <Paperclip className="h-3.5 w-3.5" />, title: file || docUrlOf(d), subtitle: TR.branchAttachment });
+          branches.push({ id: `${String(d.id)}:file`, kind: "leaf", icon: <Paperclip className="h-3.5 w-3.5" />, title: file || docUrlOf(d), subtitle: TR.branchAttachment,
+            onOpen: docUrlOf(d) !== "" ? () => setQuickPreview({ title: String(d.title), fileUrl: docUrlOf(d), fileName: file, subtitle: `${String(d.id)} · ${String(d.type ?? "")}` }) : undefined });
         }
         if (revs.length > 0) {
           branches.push({
@@ -478,6 +483,19 @@ const ownerOptions = useMemo(() => employeeOptions(data.employees, { withNip: tr
       setDetail(d);
     }
   };
+
+  /* Tautan dari pencarian global: /dokumen?doc=ID langsung membuka detail
+     (beserta pratinjau isinya), bukan hanya mendarat di daftar. */
+  const [params, setParams] = useSearchParams();
+  const docParam = params.get("doc");
+  useEffect(() => {
+    if (!docParam) return;
+    const found = allDocs.find((d) => String(d.id) === docParam);
+    if (!found) return;
+    openDetail(found);
+    setParams((p) => { p.delete("doc"); return p; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docParam, allDocs]);
 
   const openArchive = (d: StoreItem) => {
     setEditing(null); setDetail(null); setDeleting(null); setBoqModalDoc(null);
@@ -1267,6 +1285,7 @@ const doExport = () => {
       </Modal>
 
       {/* Modal detail */}
+      <DocumentPreviewModal doc={quickPreview} onClose={() => setQuickPreview(null)} />
       <Modal open={detail !== null} onClose={() => { setDetail(null); setOcrText(""); setDistTo(""); }} title={detail ? String(detail.title) : ""} subtitle={detail ? `${detail.id} · ${detail.type}` : ""} wide>
         {detail && (
           <div>
