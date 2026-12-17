@@ -46,6 +46,7 @@ import { Badge, Modal, Field, Toaster, toast } from "../components/ui";
 import { markSessionExpired } from "../auth/sessionExpired";
 import { apiFetch } from "../services/http";
 import { computeAlerts } from "../utils/alerts";
+import { useOvertimeBell } from "../pages/absensi/OvertimeTab";
 import { loadNotifRead, saveNotifRead, loadModSeen } from "../utils/notifRead";
 import { buildModuleAlertItems, badgeCount, countByLevel, type ModuleAlertKey } from "../utils/moduleAlerts";
 import { useT } from "../i18n/LanguageContext";
@@ -177,7 +178,15 @@ export default function AppShell() {
 
   const scopedAlertData = useMemo(() => scopeAlertStoreData(data, branch), [data, branch]);
   // #288: notifikasi hanya untuk modul yang boleh dibuka role ini.
-  const alerts = useMemo(() => computeAlerts(scopedAlertData).filter((al) => canSeePath(user, al.to)), [scopedAlertData, user]);
+  /* Lembur dari scan mesin (data server, bukan store): hanya untuk role yang
+     mengelola absensi mesin, sama dengan yang melihat tab Lembur. */
+  const canSeeOvertime = isBackendConfigured()
+    && hasPermission(user?.permissions, "attendance", "w") && hasPermission(user?.permissions, "employees", "w");
+  const overtimeBell = useOvertimeBell(canSeeOvertime, locale);
+  const alerts = useMemo(
+    () => [...(overtimeBell ? [overtimeBell] : []), ...computeAlerts(scopedAlertData)].filter((al) => canSeePath(user, al.to)),
+    [scopedAlertData, user, overtimeBell],
+  );
   const visibleActs = useMemo(() => (data.activities ?? []).filter((a) => canSeeActivity(user, a.module)), [data.activities, user]);
 
   /* Badge bell = item belum dibaca beneran (alert + 30 aktivitas terakhir - yang sudah dibaca). */

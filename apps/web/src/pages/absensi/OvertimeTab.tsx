@@ -8,6 +8,7 @@ import { Badge, EmptyState } from "../../components/ui";
 import { useT } from "../../i18n/LanguageContext";
 import { n_emp } from "../../i18n/n_emp";
 import { apiFetch } from "../../services/http";
+import type { Alert } from "../../utils/alerts";
 
 interface Row { id: string; employee: { id: string; name: string }; checkIn: string; checkOut: string; overtimeMin: number; flags: string[] }
 interface Daily { rows: Row[]; workHours: { start: string; end: string } }
@@ -25,6 +26,7 @@ const ALERT_DELAY_MIN = 60;
 function useOvertime(day: string): { rows: OtRow[]; end: string; loaded: boolean } {
   const [res, setRes] = useState<{ rows: OtRow[]; end: string; loaded: boolean }>({ rows: [], end: "17:00", loaded: false });
   const load = useCallback(async (): Promise<void> => {
+    if (day === "") return;
     try {
       const d = await apiFetch<Daily>(`/api/attendance/device-daily?from=${day}&to=${day}`);
       const end = d.workHours?.end ?? "17:00";
@@ -67,6 +69,15 @@ export function OvertimeAlert({ onOpen }: { onOpen: () => void }) {
       <button type="button" className="btn-secondary text-xs" onClick={onOpen}>{E.otAlertOpen}</button>
     </div>
   );
+}
+
+/** Item lonceng: muncul ≥1 jam setelah jam pulang hari ini bila masih ada yang
+ *  lewat jam pulang. Id berisi tanggal supaya status "dibaca" berlaku per hari. */
+export function useOvertimeBell(enabled: boolean, locale: string): Alert | null {
+  const { rows, end } = useOvertime(enabled ? todayWita() : "");
+  if (!enabled || rows.length === 0 || nowMinWita() < toMin(end) + ALERT_DELAY_MIN) return null;
+  const E = n_emp[locale === "en" ? "en" : "id"];
+  return { id: `overtime-${todayWita()}`, tone: "amber", text: E.otAlertTitle.replace("{n}", String(rows.length)), to: "/absensi?tab=Lembur" };
 }
 
 export default function OvertimeTab() {
