@@ -87,6 +87,7 @@ import DeviceImport from "./DeviceImport";
 import DeviceManager from "./DeviceManager";
 import ManualEntryModal from "./ManualEntryModal";
 import { DailySummary } from "./DeviceDaily";
+import OvertimeTab, { OvertimeAlert } from "./OvertimeTab";
 import DeviceLogs from "./DeviceLogs";
 import YearlyRecap from "./YearlyRecap";
 import { hasPermission, useAuth } from "../../auth/auth";
@@ -482,13 +483,14 @@ export default function Absensi() {
         }
       />
 
+      {canManageDevices && <OvertimeAlert onOpen={() => setTab("Lembur")} />}
       <div className="card">
         <DeviceImport />
         {/* Tab "Catat" (tabel seluruh karyawan) digantikan tombol + modal per
             karyawan di tab Rekap (permintaan 19 Nov). */}
         {/* Struktur tab (permintaan 19 Nov): Rekap (tahunan/bulanan/harian dalam
             satu tab), Log Absen Mesin, Detail Mesin, User Settings. */}
-        <Tabs tabs={canManageDevices ? ["Rekap", "LogMesin", "Mesin", "Users"] : ["Rekap"]} active={tab} onChange={setTab} labels={{ Rekap: S.tabRecap, Mesin: n_emp[locale].tabDevices, LogMesin: n_emp[locale].tabDeviceLogs, Users: n_emp[locale].tabUserSettings }} />
+        <Tabs tabs={canManageDevices ? ["Rekap", "Lembur", "LogMesin", "Mesin", "Users"] : ["Rekap"]} active={tab} onChange={setTab} labels={{ Rekap: S.tabRecap, Lembur: n_emp[locale].tabOvertime, Mesin: n_emp[locale].tabDevices, LogMesin: n_emp[locale].tabDeviceLogs, Users: n_emp[locale].tabUserSettings }} />
         <div className="p-4">
           {tab === "Catat" && (
             <div>
@@ -830,6 +832,7 @@ export default function Absensi() {
           )}
           {tab === "Mesin" && canManageDevices && <DeviceManager mode="devices" />}
           {tab === "Users" && canManageDevices && <DeviceManager mode="users" />}
+          {tab === "Lembur" && canManageDevices && <OvertimeTab />}
           {tab === "LogMesin" && canManageDevices && <DeviceLogs />}
         </div>
       </div>

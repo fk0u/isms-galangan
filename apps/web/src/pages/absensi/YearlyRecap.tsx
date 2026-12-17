@@ -26,13 +26,35 @@ export default function YearlyRecap() {
     const emps = inBranch(data.employees ?? []).filter((e) => String(e.status ?? "Aktif") === "Aktif");
     const prefix = `${year}-`;
     const recs = (data.attendance ?? []).filter((a) => String(a.date ?? "").startsWith(prefix));
+    /* Cuti/izin/sakit yang SUDAH disetujui ikut dihitung per tanggal, jadi
+       kolom I/S/C/A langsung terisi tanpa harus dicatat ulang di absensi.
+       Tanggal yang sudah punya baris absensi tidak dihitung dua kali. */
+    const leaveStatus = (t: string): "Izin" | "Sakit" | "Cuti" => (t === "Sakit" ? "Sakit" : t === "Izin" ? "Izin" : "Cuti");
+    const approved = (data.leaves ?? []).filter((l) => ["disetujui", "approved"].includes(String(l.status ?? "").toLowerCase()));
     return emps.map((e) => {
-      const mine = recs.filter((a) => String(a.employeeId) === String(e.id));
-      const perMonth = Array.from({ length: 12 }, (_, m) => mine.filter((a) => a.status === "Hadir" && Number(String(a.date).slice(5, 7)) === m + 1).length);
-      const count = (st: string): number => mine.filter((a) => a.status === st).length;
-      return { id: String(e.id), name: String(e.name ?? e.id), perMonth, hadir: count("Hadir"), other: [count("Izin"), count("Sakit"), count("Cuti"), count("Alpa")], any: mine.length > 0 };
+      const byDate = new Map<string, string>();
+      for (const a of recs) {
+        if (String(a.employeeId) !== String(e.id)) continue;
+        const d = String(a.date).slice(0, 10);
+        // Satu tanggal satu status; Hadir menang bila ada data ganda.
+        if (byDate.get(d) !== "Hadir") byDate.set(d, String(a.status ?? ""));
+      }
+      for (const l of approved) {
+        if (String(l.employeeId) !== String(e.id)) continue;
+        const from = String(l.from ?? "").slice(0, 10);
+        const to = String(l.to ?? l.from ?? "").slice(0, 10) || from;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) continue;
+        for (let t = Date.parse(`${from}T00:00:00Z`), end = Date.parse(`${to}T00:00:00Z`); t <= end; t += 86_400_000) {
+          const d = new Date(t).toISOString().slice(0, 10);
+          if (d.startsWith(prefix) && !byDate.has(d)) byDate.set(d, leaveStatus(String(l.type ?? "")));
+        }
+      }
+      const entries = [...byDate.entries()];
+      const perMonth = Array.from({ length: 12 }, (_, m) => entries.filter(([d, st]) => st === "Hadir" && Number(d.slice(5, 7)) === m + 1).length);
+      const count = (st: string): number => entries.filter(([, s]) => s === st).length;
+      return { id: String(e.id), name: String(e.name ?? e.id), perMonth, hadir: count("Hadir"), other: [count("Izin"), count("Sakit"), count("Cuti"), count("Alpa")], any: entries.length > 0 };
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [data.employees, data.attendance, inBranch, year]);
+  }, [data.employees, data.attendance, data.leaves, inBranch, year]);
 
   return (
     <div>
@@ -51,7 +73,7 @@ export default function YearlyRecap() {
                 <th scope="col" className="px-3 py-2 text-left">{T.yrEmp}</th>
                 {months.map((m) => <th key={m} scope="col" className="px-2 py-2 text-center">{m}</th>)}
                 <th scope="col" className="px-3 py-2 text-center">{T.yrHadir}</th>
-                <th scope="col" className="px-3 py-2 text-center">{T.yrOther}</th>
+                {T.yrOther.split(" / ").map((h) => <th key={h} scope="col" className="px-2 py-2 text-center">{h}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-steel-100">
@@ -60,7 +82,7 @@ export default function YearlyRecap() {
                   <td className="px-3 py-2 text-navy-900">{r.name}</td>
                   {r.perMonth.map((n, i) => <td key={i} className={`px-2 py-2 text-center tabular-nums ${n ? "text-navy-900" : "text-steel-300"}`}>{n || "-"}</td>)}
                   <td className="px-3 py-2 text-center font-semibold tabular-nums text-emerald-700">{r.hadir}</td>
-                  <td className="px-3 py-2 text-center tabular-nums text-steel-600">{r.other.join(" / ")}</td>
+                  {r.other.map((n, i) => <td key={i} className={`px-2 py-2 text-center tabular-nums ${n ? (i === 3 ? "font-semibold text-red-700" : "font-semibold text-amber-700") : "text-steel-300"}`}>{n || "-"}</td>)}
                 </tr>
               ))}
             </tbody>
