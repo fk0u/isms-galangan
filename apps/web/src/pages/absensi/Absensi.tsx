@@ -87,6 +87,7 @@ import DeviceImport from "./DeviceImport";
 import DeviceManager from "./DeviceManager";
 import ManualEntryModal from "./ManualEntryModal";
 import { DailySummary } from "./DeviceDaily";
+import { useLocation } from "react-router-dom";
 import OvertimeTab, { OvertimeAlert } from "./OvertimeTab";
 import DeviceLogs from "./DeviceLogs";
 import YearlyRecap from "./YearlyRecap";
@@ -100,7 +101,13 @@ export default function Absensi() {
   const { locale } = useT();
   const S = n_misc[locale];
   // F3-L-07: halaman langsung membuka rekap bulanan.
-  const [tab, setTab] = useState("Rekap");
+  // ?tab=Lembur (dari notifikasi lonceng) langsung membuka tab tersebut.
+  const location = useLocation();
+  const [tab, setTab] = useState(() => new URLSearchParams(location.search).get("tab") ?? "Rekap");
+  useEffect(() => {
+    const t = new URLSearchParams(location.search).get("tab");
+    if (t) setTab(t);
+  }, [location.search]);
   /* Tab "Mesin" (ADR-0025): sama dengan izin pendaftaran alat - tulis absensi
      dan karyawan, dan hanya bila tersambung server (data mesin ada di server). */
   const { user } = useAuth();
