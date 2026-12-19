@@ -71,7 +71,7 @@ async function main(): Promise<void> {
   ].join("\n\n"));
   const envVars = (base: string): string => `vars {\n  baseUrl: ${base}\n  username: developer\n  id: \n  child: \n}\nvars:secret [\n  password,\n  token\n]`;
   put("environments/Lokal.bru", envVars("http://localhost:3000"));
-  put("environments/Server.bru", envVars("https://galangan.alk-tech.my.id"));
+  put("environments/Server.bru", envVars("https://erp.syukurbersaudara.id"));
 
   const covered = new Set<string>();
   const mark = (method: string, path: string): void => { covered.add(`${method} ${path}`); };

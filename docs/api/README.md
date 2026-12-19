@@ -1,7 +1,7 @@
 # Dokumentasi REST API
 
 ## Swagger UI (di peramban)
-Buka **`/api/docs`** di server mana pun, mis. `https://galangan.alk-tech.my.id/api/docs` atau `https://isms-sb.kousozo.tech/api/docs`.
+Buka **`/api/docs`** di server mana pun, mis. `https://erp.syukurbersaudara.id/api/docs` atau `https://isms-sb.kousozo.tech/api/docs`.
 - Daftar semua rute, dikelompokkan per koleksi/modul (deskripsi tag memuat relasinya).
 - **Try it out**: login dulu lewat `POST /api/auth/login`, salin `data.token`, klik **Authorize**, lalu jalankan request.
 - Spesifikasi mentah: `/api/docs/openapi.json` (OpenAPI 3.0), bisa diimpor ke Postman/Insomnia.
@@ -13,7 +13,7 @@ Koleksi [Bruno](https://www.usebruno.com/) ada di `docs/api/bruno/`. Isinya **di
 
 ## Pakai
 1. Buka Bruno → *Open Collection* → pilih folder `docs/api/bruno`.
-2. Pilih environment **Lokal** (`http://localhost:3000`) atau **Server** (`https://galangan.alk-tech.my.id`), lalu isi `username` dan `password` (variabel rahasia, tidak ikut tersimpan ke git).
+2. Pilih environment **Lokal** (`http://localhost:3000`) atau **Server** (`https://erp.syukurbersaudara.id`), lalu isi `username` dan `password` (variabel rahasia, tidak ikut tersimpan ke git).
 3. Jalankan **Auth → Login**. Token disimpan otomatis ke `{{token}}`, dan semua request lain memakainya.
 4. Isi variabel `id` (dan `child` untuk POST related) di environment atau di tab *Params*.
 

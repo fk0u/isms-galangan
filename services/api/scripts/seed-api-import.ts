@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   // #335: server produksi tidak boleh jadi target seed demo, dari mesin mana pun.
   // Bandingkan hostname yang sudah dinormalisasi (bukan string mentah); tidak bisa ditimpa ALLOW_DEMO_SEED.
   const remoteHost = remoteUrl ? (() => { try { return new URL(remoteUrl).hostname.toLowerCase(); } catch { return remoteUrl.toLowerCase(); } })() : "";
-  if (["galangan.alk-tech.my.id", "157.10.161.42"].includes(remoteHost)) {
+  if (["erp.syukurbersaudara.id", "galangan.alk-tech.my.id", "157.10.161.42"].includes(remoteHost)) {
     console.error("[seed-api-import] ditolak: target adalah server produksi.");
     process.exit(1);
   }
