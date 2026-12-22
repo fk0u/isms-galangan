@@ -1,12 +1,18 @@
 // F1-03: test unit logika murni (Vitest). Probe render/PDF tetap di scripts/.
 import { describe, expect, it } from "vitest";
-import { fmtRupiah, fmtRupiahShort, parseRupiah } from "../format";
+import { fmtMiliar, fmtRupiah, fmtRupiahShort, parseRupiah } from "../format";
 import { ptkpCode } from "../ptkp";
 import { parsePunchCsv } from "../../pages/absensi/DeviceImport";
 
 describe("parseRupiah", () => {
   it("membalik format bertitik", () => expect(parseRupiah("1.000.000")).toBe(1_000_000));
   it("mengabaikan awalan Rp dan spasi", () => expect(parseRupiah("Rp 2.500")).toBe(2500));
+  it("sen dibuang, bukan dikali seratus", () => expect(parseRupiah("1.500,50")).toBe(1500));
+  it("sen tampil hanya bila ada", () => {
+    expect(fmtRupiah(1500.5)).toBe("Rp\u00a01.500,50");
+    expect(fmtRupiah(1500)).toBe("Rp\u00a01.500");
+  });
+  it("fmtMiliar tidak lagi menyingkat", () => expect(fmtMiliar(1_671_211_310)).toBe("Rp\u00a01.671.211.310"));
   it("kosong → 0", () => expect(parseRupiah("")).toBe(0));
   it("bolak-balik dengan fmtRupiah", () => expect(parseRupiah(fmtRupiah(480_000_000))).toBe(480_000_000));
 });

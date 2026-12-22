@@ -500,7 +500,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
       revAxis,
       (i) => i.paidAt ?? i.date ?? i.due,
       (i) => Number(i.amount ?? 0),
-      (vals) => Math.round((vals.reduce((s, x) => s + x, 0) / 1e9) * 100) / 100,
+      (vals) => vals.reduce((s, x) => s + x, 0) / 1e9,
     );
     return revAxis.map((pt) => {
       const month = invoices.filter(
@@ -510,7 +510,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
       return {
         bln: pt.label,
         revenue: bucket[pt.key] ?? 0,
-        cost: Math.round((month.reduce((s, i) => s + Number(i.neto ?? i.amount ?? 0), 0) / 1e9) * 100) / 100,
+        cost: month.reduce((s, i) => s + Number(i.neto ?? i.amount ?? 0), 0) / 1e9,
         projects,
       };
     });
@@ -552,7 +552,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
       const month = invoices.filter((i) => monthKeyOf(i.paidAt ?? i.date ?? i.due) === pt.key);
       return {
         bln: pt.label,
-        revenue: Math.round((month.reduce((s, i) => s + Number(i.amount ?? 0), 0) / 1e9) * 100) / 100,
+        revenue: month.reduce((s, i) => s + Number(i.amount ?? 0), 0) / 1e9,
         projects: new Set(month.map((i) => String(i.project ?? i.vessel ?? "")).filter(Boolean)).size,
       };
     });
@@ -578,7 +578,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
     const inv = inBranch(data.invoices).filter((i) => i.status !== "Draft");
     const pay = inBranch(data.payables ?? []);
     const sumM = (rows: typeof inv, field: "amount" | "amt") =>
-      Math.round((rows.reduce((s, r) => s + Number(r[field] || 0), 0) / 1e9) * 100) / 100;
+      rows.reduce((s, r) => s + Number(r[field] || 0), 0) / 1e9;
     return axis12.map((pt) => ({
       bln: pt.label,
       piutang: sumM(inv.filter((i) => monthKeyOf(i.date ?? i.due) === pt.key), "amount"),
@@ -675,7 +675,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
     marginVal !== 0 && { id: "margin", tone: "teal" as const, title: S.insMarginT.replace("{n}", marginVal.toLocaleString(locale === "en" ? "en-US" : "id-ID", { maximumFractionDigits: 1 })), desc: S.insMarginD },
   ].filter((x): x is { id: string; tone: "violet" | "rose" | "navy" | "teal"; title: string; desc: string } => Boolean(x));
   const totalRevenue = kpi12.reduce((s, d) => s + d.revenue, 0);
-  const totalRevenueLabel = `Rp ${totalRevenue.toLocaleString("id-ID", { maximumFractionDigits: 1 })} M`;
+  const totalRevenueLabel = fmtMiliar(totalRevenue * 1e9);
   const typeDist = (["New Build", "Repair", "Retrofit"] as const).map((t, i) => ({
     name: t,
     value: projects.filter((p) => p.type === t).length,
@@ -1570,7 +1570,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
           <>
             <StaggerItem>
               <KpiCard
-                label="Total SKU Material"
+                onClick={() => navigate("/inventori?tab=katalog")} label="Total SKU Material"
                 value={String(totalSkus)}
                 delta="Item aktif terdaftar di gudang"
                 deltaDirection="flat"
@@ -1580,7 +1580,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Nilai Total Stok"
+                onClick={() => navigate("/inventori?tab=katalog")} label="Nilai Total Stok"
                 value={fmtMiliar(stockValue)}
                 delta="Valuasi stok fisik gudang"
                 deltaDirection="up"
@@ -1590,7 +1590,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Stok di Bawah Minimum"
+                onClick={() => navigate("/inventori?tab=katalog")} label="Stok di Bawah Minimum"
                 value={String(criticalStockCount)}
                 delta={criticalStockCount > 0 ? "Perlu restock segera" : "Stok aman"}
                 deltaDirection={criticalStockCount > 0 ? "down" : "flat"}
@@ -1600,7 +1600,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Permintaan Material (PR)"
+                onClick={() => navigate("/procurement?tab=PR")} label="Permintaan Material (PR)"
                 value={String(openRequisitions.length)}
                 delta="Menunggu pemenuhan lapangan"
                 deltaDirection="flat"
@@ -1613,7 +1613,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
           <>
             <StaggerItem>
               <KpiCard
-                label="Tenaga Kerja Terdaftar"
+                onClick={() => navigate("/sdm")} label="Tenaga Kerja Terdaftar"
                 value={String(totalEmployees)}
                 delta="Karyawan aktif galangan"
                 deltaDirection="flat"
@@ -1623,7 +1623,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Personel di Lapangan"
+                onClick={() => navigate("/absensi")} label="Personel di Lapangan"
                 value={String(activeEmployees)}
                 delta="Ditugaskan pada proyek aktif"
                 deltaDirection="up"
@@ -1633,7 +1633,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Permohonan Cuti Pending"
+                onClick={() => navigate("/sdm")} label="Permohonan Cuti Pending"
                 value={String(pendingLeaves)}
                 delta={pendingLeaves > 0 ? "Menunggu persetujuan HR" : "Semua cuti diproses"}
                 deltaDirection={pendingLeaves > 0 ? "down" : "flat"}
@@ -1643,7 +1643,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Tingkat Presensi"
+                onClick={() => navigate("/absensi")} label="Tingkat Presensi"
                 value="96.4%"
                 delta="Rata-rata kehadiran tim"
                 deltaDirection="up"
@@ -1656,7 +1656,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
           <>
             <StaggerItem>
               <KpiCard
-                label="Piutang (AR) Outstanding"
+                onClick={() => navigate("/keuangan")} label="Piutang (AR) Outstanding"
                 value={fmtMiliar(arOutstanding)}
                 delta={`${arRows.length} invoice belum lunas`}
                 deltaDirection="flat"
@@ -1666,7 +1666,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Hutang (AP) Vendor"
+                onClick={() => navigate("/keuangan")} label="Hutang (AP) Vendor"
                 value={fmtMiliar(apOutstanding)}
                 delta={`${apRows.length} kewajiban pembayaran`}
                 deltaDirection="flat"
@@ -1676,7 +1676,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Pendapatan Kuartal"
+                onClick={() => navigate("/keuangan")} label="Pendapatan Kuartal"
                 value={totalRevenueLabel}
                 delta={revHasCurrent ? S.deltaPctVsMonth.replace("{n}", `${revGrowth >= 0 ? "+" : ""}${revGrowth.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`) : undefined}
                 deltaDirection={revGrowth > 0 ? "up" : revGrowth < 0 ? "down" : "flat"}
@@ -1687,7 +1687,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Estimasi Margin Galangan"
+                onClick={() => navigate("/analytics")} label="Estimasi Margin Galangan"
                 value={`${numOf(lastMargin?.margin).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`}
                 delta={S.deltaPoinVsMonth.replace("{n}", `${marginDiff >= 0 ? "+" : ""}${marginDiff.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`)}
                 deltaDirection={marginDiff > 0 ? "up" : marginDiff < 0 ? "down" : "flat"}
@@ -1701,7 +1701,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
           <>
             <StaggerItem>
               <KpiCard
-                label="Purchase Order Aktif"
+                onClick={() => navigate("/procurement?tab=PO%20Besar%20(Kantor)")} label="Purchase Order Aktif"
                 value={String(activePOs.length)}
                 delta="Pesanan pengadaan berjalan"
                 deltaDirection="flat"
@@ -1711,7 +1711,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Total Komitmen PO"
+                onClick={() => navigate("/procurement?tab=PO%20Besar%20(Kantor)")} label="Total Komitmen PO"
                 value={fmtMiliar(totalPoValue)}
                 delta="Nilai belanja aktif"
                 deltaDirection="up"
@@ -1721,7 +1721,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="PR Menunggu Approval"
+                onClick={() => navigate("/procurement?tab=PR")} label="PR Menunggu Approval"
                 value={String(pendingPrCount)}
                 delta={pendingPrCount > 0 ? "Butuh approval pengadaan" : "Semua PR diproses"}
                 deltaDirection={pendingPrCount > 0 ? "down" : "flat"}
@@ -1731,7 +1731,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Mitra Vendor Terdaftar"
+                onClick={() => navigate("/procurement?tab=Vendor")} label="Mitra Vendor Terdaftar"
                 value={String(vendorCount)}
                 delta="Rekanan pemasok material"
                 deltaDirection="flat"
@@ -1744,7 +1744,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
           <>
             <StaggerItem>
               <KpiCard
-                label="Temuan NCR Terbuka"
+                onClick={() => navigate("/qc-safety")} label="Temuan NCR Terbuka"
                 value={String(openNcr)}
                 delta={criticalOpenNcr > 0 ? `${criticalOpenNcr} kritis butuh tindakan` : "Nihil temuan kritis"}
                 deltaDirection={criticalOpenNcr > 0 ? "down" : "flat"}
@@ -1754,7 +1754,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Temuan Kritis (Critical)"
+                onClick={() => navigate("/qc-safety")} label="Temuan Kritis (Critical)"
                 value={String(criticalOpenNcr)}
                 delta="Prioritas perbaikan mutu"
                 deltaDirection={criticalOpenNcr > 0 ? "down" : "flat"}
@@ -1764,7 +1764,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Insiden K3 Keselamatan"
+                onClick={() => navigate("/qc-safety")} label="Insiden K3 Keselamatan"
                 value="Zero Accident"
                 delta="Nihil insiden di galangan"
                 deltaDirection="up"
@@ -1774,7 +1774,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Kepatuhan Mutu"
+                onClick={() => navigate("/qc-safety")} label="Kepatuhan Mutu"
                 value="100%"
                 delta="Standar BKI / SOLAS"
                 deltaDirection="up"
@@ -1787,7 +1787,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
           <>
             <StaggerItem>
               <KpiCard
-                label="Pipeline Quotation"
+                onClick={() => navigate("/crm")} label="Pipeline Quotation"
                 value={fmtMiliar(pipelineActive)}
                 delta="Penawaran tender aktif"
                 deltaDirection="up"
@@ -1797,7 +1797,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Nilai Kontrak Menang"
+                onClick={() => navigate("/crm")} label="Nilai Kontrak Menang"
                 value={fmtMiliar(wonContractValue)}
                 delta={`${wonContracts.length} kontrak disepakati`}
                 deltaDirection="up"
@@ -1807,7 +1807,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Proyek Kapal Dikerjakan"
+                onClick={() => navigate("/proyek")} label="Proyek Kapal Dikerjakan"
                 value={String(totalActive)}
                 delta="Proyek aktif galangan"
                 deltaDirection="flat"
@@ -1817,7 +1817,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label="Estimasi Win Rate"
+                onClick={() => navigate("/crm")} label="Estimasi Win Rate"
                 value="78%"
                 delta="Konversi penawaran tender"
                 deltaDirection="up"
@@ -1831,7 +1831,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
           <>
             <StaggerItem>
               <KpiCard
-                label={S.kpiActiveProjects}
+                onClick={() => navigate("/proyek")} label={S.kpiActiveProjects}
                 value={String(totalActive)}
                 delta={S.delayedSuffix.replace("{n}", String(delayed))}
                 deltaDirection="down"
@@ -1842,7 +1842,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label={S.kpiRevenue12}
+                onClick={() => navigate("/keuangan")} label={S.kpiRevenue12}
                 value={totalRevenueLabel}
                 delta={revHasCurrent ? S.deltaPctVsMonth.replace("{n}", `${revGrowth >= 0 ? "+" : ""}${revGrowth.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`) : undefined}
                 deltaDirection={revGrowth > 0 ? "up" : revGrowth < 0 ? "down" : "flat"}
@@ -1853,7 +1853,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
             </StaggerItem>
             <StaggerItem>
               <KpiCard
-                label={S.kpiGrossMargin}
+                onClick={() => navigate("/analytics")} label={S.kpiGrossMargin}
                 value={`${numOf(lastMargin?.margin).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`}
                 delta={S.deltaPoinVsMonth.replace("{n}", `${marginDiff >= 0 ? "+" : ""}${marginDiff.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`)}
                 deltaDirection={marginDiff > 0 ? "up" : marginDiff < 0 ? "down" : "flat"}
@@ -1866,7 +1866,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
               {/* Direktur: utilitas equipment diganti akumulasi nilai proyek aktif. */}
               {scope === "overview" ? (
                 <KpiCard
-                  label={S.kpiActiveProjectValue}
+                  onClick={() => navigate("/proyek")} label={S.kpiActiveProjectValue}
                   value={fmtMiliar(activeContracts)}
                   delta={S.activeProjectCount.replace("{n}", String(totalActive))}
                   deltaDirection="flat"
@@ -1875,7 +1875,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
                 />
               ) : (
                 <KpiCard
-                  label={S.kpiEquipUtil}
+                  onClick={() => navigate("/equipment")} label={S.kpiEquipUtil}
                   value={`${utilEquipment}%`}
                   icon={<Cpu className="h-5 w-5" />}
                   chip="amber"
@@ -1900,7 +1900,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="bln" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} unit=" M" width={56} />
-                  <Tooltip formatter={(v) => `Rp ${Number(v).toLocaleString("id-ID")} M`} />
+                  <Tooltip formatter={(v) => fmtMiliar(Number(v) * 1e9)} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Line type="monotone" dataKey="piutang" name={S.arLegend} stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
                   <Line type="monotone" dataKey="utang" name={S.apLegend} stroke="#d97706" strokeWidth={2} dot={{ r: 3 }} />
@@ -3229,7 +3229,7 @@ Id tidak diteruskan di sini. Kartu ini memakai engine utils/moduleAlerts
                     <XAxis dataKey="bln" tick={{ fontSize: 12, fill: "#64748B" }} stroke="#CBD5E1" axisLine={false} tickLine={false} />
                     <YAxis yAxisId="rev" tick={{ fontSize: 12, fill: "#64748B" }} stroke="#CBD5E1" axisLine={false} tickLine={false} />
                     <YAxis yAxisId="proj" orientation="right" tick={{ fontSize: 12, fill: "#64748B" }} stroke="#CBD5E1" axisLine={false} tickLine={false} />
-                    <Tooltip content={<ChartTooltip formatter={(v) => (typeof v === "number" ? `Rp ${v} M` : v)} />} />
+                    <Tooltip content={<ChartTooltip formatter={(v, name) => (typeof v === "number" && name !== S.legendProjectCount ? fmtMiliar(v * 1e9) : String(v))} />} />
                     <Area yAxisId="rev" type="monotone" dataKey="revenue" name={S.legendRevenue} stroke="#0284C7" strokeWidth={3} fill="url(#revGrad)" isAnimationActive />
                     <Bar yAxisId="proj" dataKey="projects" name={S.legendProjectCount} fill="#10B981" radius={[4, 4, 0, 0]} barSize={16} isAnimationActive />
                     <Line yAxisId="rev" type="monotone" dataKey="cost" name={S.legendCost} stroke="#F43F5E" strokeWidth={2.5} strokeDasharray="5 3" dot={{ r: 3, fill: "#F43F5E" }} isAnimationActive />

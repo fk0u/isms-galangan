@@ -10,9 +10,19 @@ import { IssueError, issueInventory } from "../inventoryIssue.js";
 const BodySchema = z.object({
   qty: z.number().finite().positive().max(1e9).optional(),
   cut: z.object({ lengthMm: z.number().finite().positive(), widthMm: z.number().finite().positive() }).optional(),
+  cuts: z.array(z.object({
+    lengthMm: z.number().finite().positive(), widthMm: z.number().finite().positive().optional(), pcs: z.number().int().positive().max(100_000),
+  })).min(1).max(100).optional(),
+  sheet: z.object({
+    lengthMm: z.number().finite().positive(), widthMm: z.number().finite().positive().optional(),
+    thicknessMm: z.number().finite().positive().optional(), weightKg: z.number().finite().positive().optional(),
+  }).optional(),
+  vessel: z.string().trim().max(160).optional(),
+  vesselId: z.string().max(128).optional(),
+  recipient: z.string().trim().max(160).optional(),
   projectId: z.string().max(128).optional(),
   note: z.string().trim().min(1).max(500),
-}).refine((b) => (b.qty === undefined) !== (b.cut === undefined), { message: "Isi qty ATAU cut" });
+}).refine((b) => [b.qty, b.cut, b.cuts].filter((v) => v !== undefined).length === 1, { message: "Isi salah satu: qty, cut, atau cuts" });
 
 export function registerInventoryIssueRoutes(app: FastifyInstance): void {
   app.post("/api/inventory/:id/issue", { preHandler: [requireAuth] }, async (req, reply) => {

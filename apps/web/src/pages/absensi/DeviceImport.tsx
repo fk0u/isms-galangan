@@ -47,7 +47,7 @@ export default function DeviceImport() {
   if (!isBackendConfigured()) return null;
   /* Mesin di lapangan mengisi "Server IP" - host aplikasi ini; bila mesin
      menolak nama domain, isi IP server (ditunjukkan di petunjuk). */
-  const serverHost = String(import.meta.env.VITE_ATTENDANCE_DEVICE_HOST || window.location.hostname);
+  const serverHost = String(import.meta.env.VITE_ATTENDANCE_DEVICE_HOST || window.location?.hostname || "localhost");
 
   const importCsv = async (file: File): Promise<void> => {
     const punches = parsePunchCsv(await file.text());

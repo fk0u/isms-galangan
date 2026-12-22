@@ -60,9 +60,11 @@ export function fmtRentang(a: string | null | undefined, b: string | null | unde
 
 /* Spasi tak terputus (U+00A0) antara "Rp" dan angka: di kolom tabel yang
    sempit "Rp" tidak lagi terpisah ke baris sendiri. */
+/** Rupiah lengkap; sen (,dd) ikut tampil hanya bila memang ada (revisi klien 22 Des). */
 export function fmtRupiah(n: number): string {
   if (!Number.isFinite(n)) return "Rp\u00a00";
-  return "Rp\u00a0" + Math.round(n).toLocaleString("id-ID");
+  const sen = Math.abs(n - Math.round(n)) >= 0.005 ? 2 : 0;
+  return "Rp\u00a0" + (Object.is(n, -0) ? 0 : n).toLocaleString("id-ID", { minimumFractionDigits: sen, maximumFractionDigits: sen });
 }
 
 /** Rupiah ringkas untuk kartu/sel sempit: Rb, Jt, M (miliar), T (triliun).
@@ -81,15 +83,15 @@ export function fmtRupiahShort(n: number): string {
 
 /** Parser pembalik fmtRupiah: "1.000.000" → 1000000. */
 export function parseRupiah(input: string): number {
-  const cleaned = String(input ?? "").replace(/[^\d]/g, "");
+  // Buang sen (",50") dulu; tanpa ini "1.500,50" terbaca 150.050.
+  const cleaned = String(input ?? "").trim().replace(/,\d{1,2}$/, "").replace(/[^\d]/g, "");
   if (cleaned === "") return 0;
   return Number(cleaned);
 }
 
-export function fmtMiliar(n: number): string {
-  if (!Number.isFinite(n)) return "Rp\u00a00\u00a0M";
-  return "Rp\u00a0" + (n / 1_000_000_000).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "\u00a0M";
-}
+/** Dulu menyingkat ke miliar ("Rp 1,2 M"). Klien meminta angka tidak dipersingkat
+ *  di mana pun, jadi semua pemanggil lama kini menampilkan angka lengkap. */
+export const fmtMiliar = fmtRupiah;
 
 export function fmtJumlah(n: number): string {
   if (!Number.isFinite(n)) return "0";

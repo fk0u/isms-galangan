@@ -36,7 +36,7 @@ import { kopPenawaran, type KopPenawaranInput } from "./documents/kopPenawaran.j
 import { slipGaji, type SlipGajiInput } from "./documents/slipGaji.js";
 import { transmittal, type TransmittalInput } from "./documents/transmittal.js";
 import { spt, type SptInput, type SptRow } from "./documents/spt.js";
-import { invoiceDoc, type InvoiceInput } from "./documents/invoice.js";
+import { invoiceDoc, type InvoiceInput, type InvoiceBank } from "./documents/invoice.js";
 import { cashReport, projectReport as projectReportDoc, analyticReport, payrollReport, type CashReportModel, type ProjectReportModel, type AnalyticModel, type PayrollReportModel, type Finding } from "./documents/laporan.js";
 import {
   dockConflicts,
@@ -136,6 +136,27 @@ const K3_CLAUSE =
 /** Tarif PPh final default untuk tagihan; baris invoice menyimpannya sendiri. */
 const PPH_RATE = 2;
 
+/** Baca satu rekening; undefined bila bank atau nomornya kosong. */
+function bankOf(raw: unknown): InvoiceBank | undefined {
+  const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const t = (k: string): string => String(b[k] ?? "").trim().slice(0, 120);
+  return t("bank") !== "" && t("no") !== "" ? { bank: t("bank"), no: t("no"), name: t("name") } : undefined;
+}
+
+/** Setting INVOICE_CONFIG (Pengaturan): rekening pembayaran dan penanda tangan.
+ *  Disimpan di DB, bukan di kode, karena repo ini publik. */
+async function invoiceSetting(): Promise<{ bank?: InvoiceBank; signerName: string; signerTitle: string; city: string }> {
+  const row = await loadEntity({ field: "settings", prefix: "SET" }, "SET-INVOICE");
+  let v: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = typeof row?.value === "string" ? JSON.parse(row.value) : row?.value;
+    if (parsed && typeof parsed === "object") v = parsed as Record<string, unknown>;
+  } catch { /* setting rusak: cetak tanpa rekening, jangan gagalkan invoice */ }
+  const banks = Array.isArray(v.banks) ? v.banks : [];
+  const t = (k: string): string => String(v[k] ?? "").trim().slice(0, 120);
+  return { bank: bankOf(banks[0]), signerName: t("signerName"), signerTitle: t("signerTitle"), city: t("city") };
+}
+
 /* ---- Invoice / tagihan ---- */
 const invoiceRecipe: Recipe<InvoiceInput> = {
   kind: "invoice",
@@ -156,7 +177,8 @@ const invoiceRecipe: Recipe<InvoiceInput> = {
         desc: str(r, "desc"),
         qty: str(r, "qty"),
         unit: str(r, "unit"),
-        price: rupiah(r.price),
+        // `amount` tersimpan sejak form lama; baris tanpa itu dihitung dari isinya.
+        amount: num(r, "amount") || num(r, "qty") * num(r, "price") || num(r, "rate") * num(r, "hours"),
         hours: str(r, "hours"),
         kategori: str(r, "kategori"),
       };
@@ -174,6 +196,7 @@ const invoiceRecipe: Recipe<InvoiceInput> = {
       if (proj) vessel = str(proj, "vessel");
     }
 
+    const cfg = await invoiceSetting();
     const grand = num(inv, "grandTotal");
     const retentionAmt = num(inv, "retentionAmt");
     const neto = grand > 0 ? grand : Math.max(0, num(inv, "amount") - retentionAmt);
@@ -206,7 +229,13 @@ const invoiceRecipe: Recipe<InvoiceInput> = {
       skdt: inv.skdt === true,
       paidAt: str(inv, "paidAt"),
       paidRef: str(inv, "paidRef"),
-      signer: kopDirector(),
+      attn: str(inv, "attn"),
+      signer: cfg.signerName || kopDirector(),
+      signerTitle: cfg.signerTitle,
+      city: cfg.city,
+      /* Rekening disalin ke invoice saat dibuat, jadi mengubah daftar rekening
+         tidak mengubah invoice lama. Invoice tanpa pilihan memakai yang utama. */
+      bank: bankOf(inv.bank) ?? cfg.bank,
       locale: ctx.locale,
     };
   },
@@ -661,7 +690,7 @@ function poSigners(p: Record<string, unknown>, vendorName: string, approvals: Ar
     return [
       { role: "Request by", name: pick("requestBy", str(p, "requester")) },
       { role: "Approved by", name: pick("approvedBy", lastApprover) },
-      { role: "Driver", name: pick("driver", "-") },
+      { role: "Driver", name: pick("driver", str(p, "pickupBy")) },
       { role: "Logistic", name: pick("logistic", "-") },
     ];
   }
@@ -732,7 +761,6 @@ const poRecipe: Recipe<PoInput> = {
     const autoNotes = [
       str(p, "req") !== "-" ? `${L(ctx.locale, "Ref PR", "PR ref")}: ${str(p, "req")}` : "",
       eta !== "-" ? `${L(ctx.locale, "ETA", "ETA")}: ${longDate(eta)}` : "",
-      str(p, "vessel") !== "-" ? `${L(ctx.locale, "Kapal", "Vessel")}: ${str(p, "vessel")}` : "",
       p.poType ? `${L(ctx.locale, "Jenis PO", "PO type")}: ${str(p, "poType")}` : "",
       approvals.length > 0
         ? `${L(ctx.locale, "Disetujui", "Approved by")}: ${approvals.map((a) => `${str(a, "by")} (${str(a, "level")})`).join("; ")}`
@@ -748,6 +776,10 @@ const poRecipe: Recipe<PoInput> = {
       vendorAddress: vendor && str(vendor, "address") !== "-" ? str(vendor, "address") : undefined,
       vendorNPWP: vendor ? str(vendor, "npwp") : undefined,
       projectName: str(p, "project"),
+      vessel: str(p, "vessel"),
+      requester: str(p, "requester"),
+      pickupBy: [str(p, "pickupBy"), str(p, "pickupContact")].filter((s) => s !== "-").join(" / "),
+      detail: str(p, "detail"),
       items,
       subtotal,
       taxRate,

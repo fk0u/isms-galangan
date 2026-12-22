@@ -104,15 +104,8 @@ export function kwitansi(input: KwitansiInput, opts: DocOptions = {}): Document 
   return d;
 }
 
-const SATUAN = ["", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas", "dua belas"];
-const BELASAN = ["", "sepuluh", "sebelas", "dua belas", "tiga belas", "empat belas", "lima belas", "enam belas", "tujuh belas", "delapan belas", "sembilan belas"];
-/* Indeks = (digit tens) - 2. Versi pertama memakai array yang dimulai dari
-   elemen kosong, sehingga setiap angka salah satu tingkat: 70 keluar sebagai
-   "enam puluh", 60 sebagai "lima puluh", dan seterusnya - termasuk pengujian
-   corresponded dengan angka yang salah. */
-const PULUHAN = ["dua puluh", "tiga puluh", "empat puluh", "lima puluh", "enam puluh", "tujuh puluh", "delapan puluh", "sembilan puluh"];
+const SATUAN = ["", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"];
 
-/** Bilangan dalam bahasa Indonesia untuk baris "Terbilang". */
 /** Bilangan dalam bahasa Indonesia untuk baris "Terbilang" pada kwitansi.
  *
  * Tanpa ini kwitansi hanya boleh dicetak dengan uang nominal - padahal
@@ -126,32 +119,19 @@ export function ribu(n: number): string {
   return `${terbilangAngka(v)} rupiah`;
 }
 
+/* Satu aturan rekursif untuk semua besaran. Versi lama memakai tabel terpisah
+   per rentang dan salah di dua tempat: 12 menjadi "dua belas belas", dan semua
+   ribuan 2.000-9.999 menjadi "seribu". */
 export function terbilangAngka(v: number): string {
   if (v < 12) return SATUAN[v] ?? "";
-  if (v < 20) return `${BELASAN[v - 10]} belas`;
-  if (v < 100) {
-    const tens = Math.floor(v / 10);
-    const ones = v % 10;
-    return ones === 0 ? `${PULUHAN[tens - 2] ?? ""}` : `${PULUHAN[tens - 2] ?? ""} ${SATUAN[ones]}`;
+  if (v < 20) return `${terbilangAngka(v - 10)} belas`;
+  const ucap = (kepala: string, sisa: number): string => (sisa === 0 ? kepala : `${kepala} ${terbilangAngka(sisa)}`);
+  if (v < 100) return ucap(`${terbilangAngka(Math.floor(v / 10))} puluh`, v % 10);
+  if (v < 200) return ucap("seratus", v - 100);
+  if (v < 1000) return ucap(`${terbilangAngka(Math.floor(v / 100))} ratus`, v % 100);
+  if (v < 2000) return ucap("seribu", v - 1000);
+  for (const [besar, nama] of [[1e12, "triliun"], [1e9, "miliar"], [1e6, "juta"], [1e3, "ribu"]] as const) {
+    if (v >= besar) return ucap(`${terbilangAngka(Math.floor(v / besar))} ${nama}`, v % besar);
   }
-  if (v < 200) return `seratus${v % 100 === 0 ? "" : ` ${terbilangAngka(v % 100)}`}`;
-  if (v < 1000) {
-    const hundreds = Math.floor(v / 100);
-    const rest = v % 100;
-    return `${SATUAN[hundreds] ?? ""} ratus${rest === 0 ? "" : ` ${terbilangAngka(rest)}`}`;
-  }
-  if (v < 1_000_000) {
-    const thousands = Math.floor(v / 1000);
-    const rest = v % 1000;
-    const head = thousands < 10 ? "seribu" : `${terbilangAngka(thousands)} ribu`;
-    return `${head}${rest === 0 ? "" : ` ${terbilangAngka(rest)}`}`;
-  }
-  if (v < 1_000_000_000) {
-    const millions = Math.floor(v / 1_000_000);
-    const rest = v % 1_000_000;
-    return `${terbilangAngka(millions)} juta${rest === 0 ? "" : ` ${terbilangAngka(rest)}`}`;
-  }
-  const billions = Math.floor(v / 1_000_000_000);
-  const rest = v % 1_000_000_000;
-  return `${terbilangAngka(billions)} miliar${rest === 0 ? "" : ` ${terbilangAngka(rest)}`}`;
+  return "";
 }

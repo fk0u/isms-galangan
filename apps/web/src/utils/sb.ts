@@ -85,6 +85,22 @@ export function sbPoNumber(seq: number, date = new Date()): string {
   return `${String(seq).padStart(2, "0")}/PO-SB/SMD/${romawi[date.getMonth()]}/${date.getFullYear()}`;
 }
 
+const ROMAWI = ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];
+
+/** No. invoice resmi: nnn/INV-SB/SMD/m/yyyy (cth 153/INV-SB/SMD/XII/2025). */
+export function sbInvoiceNumber(seq: number, dateISO: string): string {
+  const [y, m] = dateISO.split("-").map(Number);
+  return `${String(seq).padStart(3, "0")}/INV-SB/SMD/${ROMAWI[(m || 1) - 1]}/${y}`;
+}
+
+/** Nomor berikutnya: urut per tahun, melanjutkan nomor tertinggi di tahun itu
+ *  (termasuk pecahan seperti 069-1). Bulan romawi mengikuti tanggal invoice. */
+export function nextInvoiceNumber(invoices: readonly object[], dateISO: string): string {
+  const year = dateISO.slice(0, 4);
+  const max = maxSeq(invoices.map((i) => String((i as { noInv?: unknown }).noInv ?? "")), new RegExp(`^\\s*(\\d+)(?:-\\d+)?/INV-SB/SMD/[IVX]+/${year}\\s*$`, "i"));
+  return sbInvoiceNumber(max + 1, dateISO);
+}
+
 /** No. Dock Space: nnn/DS-SB/SMD/m/yyyy. No. Surat Jalan: SJ-SMD-yyyy-nnn. */
 export function sbDsNumber(seq: number, date = new Date()): string {
   const romawi = ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];

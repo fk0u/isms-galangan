@@ -1015,10 +1015,10 @@ export default function QCSafety() {
       {modAlert.active && <AlertBannerView items={modAlert.items} onPick={pickNotif} dismiss={modAlert.dismiss} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label={S.kpiNcrTerbuka} value={String(openNcr)} delta={criticalOpen > 0 ? S.kpiCriticalN.replace("{n}", String(criticalOpen)) : S.kpiNihilCritical} deltaDirection={criticalOpen > 0 ? "down" : "up"} icon={<AlertTriangle className="h-5 w-5" />} chip="rose" spark={ncrTrend} />
-        <KpiCard label={S.kpiInspTercatat} value={String(inspections.length)} delta={S.kpiNcrTerkait.replace("{n}", String(ncrList.length))} deltaDirection="flat" icon={<ShieldCheck className="h-5 w-5" />} chip="navy" spark={inspectionTrend.map((d) => ({ name: d.month, v: d.inspeksi }))} />
-        <KpiCard label={S.kpiInsiden} value={String(incidents.length)} delta={S.kpiNearMiss} deltaDirection="down" icon={<Siren className="h-5 w-5" />} chip="amber" spark={incidentTrend} />
-        <KpiCard label={S.kpiHariAman} value={daysSafe === null ? "-" : String(daysSafe)} delta={daysSafe === null ? S.kpiHariAmanNone : S.kpiHariAmanSince.replace("{d}", fmtTanggal(lastIncidentDate))} deltaDirection={daysSafe === null || daysSafe >= 30 ? "up" : "down"} icon={<Award className="h-5 w-5" />} chip="teal" />
+        <KpiCard onClick={() => setTab("NCR")} label={S.kpiNcrTerbuka} value={String(openNcr)} delta={criticalOpen > 0 ? S.kpiCriticalN.replace("{n}", String(criticalOpen)) : S.kpiNihilCritical} deltaDirection={criticalOpen > 0 ? "down" : "up"} icon={<AlertTriangle className="h-5 w-5" />} chip="rose" spark={ncrTrend} />
+        <KpiCard onClick={() => setTab("Inspeksi (ITP)")} label={S.kpiInspTercatat} value={String(inspections.length)} delta={S.kpiNcrTerkait.replace("{n}", String(ncrList.length))} deltaDirection="flat" icon={<ShieldCheck className="h-5 w-5" />} chip="navy" spark={inspectionTrend.map((d) => ({ name: d.month, v: d.inspeksi }))} />
+        <KpiCard onClick={() => setTab("Insiden")} label={S.kpiInsiden} value={String(incidents.length)} delta={S.kpiNearMiss} deltaDirection="down" icon={<Siren className="h-5 w-5" />} chip="amber" spark={incidentTrend} />
+        <KpiCard onClick={() => setTab("HSE Operasional")} label={S.kpiHariAman} value={daysSafe === null ? "-" : String(daysSafe)} delta={daysSafe === null ? S.kpiHariAmanNone : S.kpiHariAmanSince.replace("{d}", fmtTanggal(lastIncidentDate))} deltaDirection={daysSafe === null || daysSafe >= 30 ? "up" : "down"} icon={<Award className="h-5 w-5" />} chip="teal" />
       </div>
 
       <div className="mt-4 card">

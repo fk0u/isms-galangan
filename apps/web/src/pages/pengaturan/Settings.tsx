@@ -1,4 +1,5 @@
 import KopCard from "./KopCard";
+import InvoiceConfigCard from "./InvoiceConfigCard";
 import DatabaseAdminCard from "./DatabaseAdminCard";
 import { useEffect, useState, useMemo } from "react";
 import { Settings as SettingsIcon, Loader2 } from "lucide-react";
@@ -237,6 +238,7 @@ export default function Settings() {
         <p className="text-xs text-steel-500">{S.bizConstsSub}</p>
       </div>
       {tab !== S.tabDatabase && <KopCard canWrite={canWrite} />}
+      {tab !== S.tabDatabase && <InvoiceConfigCard canWrite={canWrite} />}
       <Tabs tabs={tabsList} active={tab} onChange={setTab} />
       {tab === S.tabDatabase ? (
         <div className="mt-4">

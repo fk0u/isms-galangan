@@ -228,7 +228,7 @@ function PoSummaryCharts({ spendTitle, spendSub, trenTitle, trenSub, chartKeluar
       axis,
       (p) => p.date,
       (p) => Number(p.amount || 0),
-      (vals) => Math.round((vals.reduce((s, x) => s + x, 0) / 1e9) * 100) / 100,
+      (vals) => vals.reduce((s, x) => s + x, 0) / 1e9,
     );
     return axis.map((pt) => ({ bln: pt.label, pengeluaran: spend[pt.key] ?? 0 }));
   }, [axis, spendPos]);
@@ -327,6 +327,33 @@ function PoSummaryCharts({ spendTitle, spendSub, trenTitle, trenSub, chartKeluar
   );
 }
 
+interface PickupValue { pickupBy: string; pickupContact: string; detail: string }
+
+/** Siapa yang mengambil barang + rincian lain (revisi klien 22 Des). Tidak wajib:
+ *  pengambil sering baru diketahui setelah PO disetujui, lalu diisi lewat Ubah PO. */
+function PickupFields({ value, onChange }: { value: PickupValue; onChange: (v: Partial<PickupValue>) => void }) {
+  const { locale } = useT();
+  const S = n_proc[locale];
+  return (
+    <div className="rounded-xl border border-steel-200 bg-surface p-3">
+      <p className="mb-2 text-xs font-semibold text-navy-900">{S.pickupTitle}</p>
+      <FormGrid>
+        <Field label={S.fPickupBy} hint={S.hintPickupBy}>
+          <input className="input" maxLength={120} value={value.pickupBy} onChange={(e) => onChange({ pickupBy: e.target.value })} />
+        </Field>
+        <Field label={S.fPickupContact}>
+          <input className="input" maxLength={60} value={value.pickupContact} onChange={(e) => onChange({ pickupContact: e.target.value })} />
+        </Field>
+      </FormGrid>
+      <div className="mt-3">
+        <Field label={S.fPoDetail}>
+          <textarea rows={2} className="input" maxLength={500} value={value.detail} onChange={(e) => onChange({ detail: e.target.value })} placeholder={S.phPoDetail} />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
 export default function Procurement() {
   const busy = useBusy();
   const { data, add, update, remove, log, branch, inBranch, sessionGeneration, resyncCollections } = useStore();
@@ -404,7 +431,7 @@ export default function Procurement() {
 
   /* ---- PO Besar ---- */
   const [showBig, setShowBig] = useState(false);
-  const [bigForm, setBigForm] = useState({ tujuan: "kapal" as "kapal" | "stok", warehouse: "", prId: "", vendor: "", project: "", vessel: "", eta: "", includePpn: true, override: false, overrideReason: "" });
+  const [bigForm, setBigForm] = useState({ tujuan: "kapal" as "kapal" | "stok", warehouse: "", prId: "", vendor: "", project: "", vessel: "", eta: "", includePpn: true, override: false, overrideReason: "", pickupBy: "", pickupContact: "", detail: "" });
   const [bigLines, setBigLines] = useDraftState<POLine[]>("isms.draft.procurement.bigLines", [{ name: "", qty: "1", unit: "pcs", price: "", spec: "", need: "", itemId: "" }]);
   const invOptions = useMemo(() => (data.inventory ?? []).map((inv) => ({ value: String(inv.name ?? ""), label: String(inv.name ?? ""), subLabel: `stok ${fmtJumlah(Number(inv.stock))} ${String(inv.unit ?? "")}` })).filter((o) => o.value !== ""), [data.inventory]);
   const [vCatF, setVCatF] = useState("Semua");
@@ -414,7 +441,7 @@ export default function Procurement() {
   const [showSmall, setShowSmall] = useState(false);
   /* Catatan CTO 20 Okt: barang wajib dari katalog Inventori, tujuan Proyek/Stok
      seperti PO Besar; nota & bukti dilengkapi lewat Ubah PO setelah disetujui. */
-  const EMPTY_SMALL = { requester: "", item: "", itemId: "", qty: "1", unit: "pcs", eta: "", tujuan: "kapal" as "kapal" | "stok", project: "", vessel: "", warehouse: "" };
+  const EMPTY_SMALL = { requester: "", item: "", itemId: "", qty: "1", unit: "pcs", eta: "", tujuan: "kapal" as "kapal" | "stok", project: "", vessel: "", warehouse: "", pickupBy: "", pickupContact: "", detail: "" };
   const [smallForm, setSmallForm] = useState(EMPTY_SMALL);
   const [smallItem, setSmallItem] = useState<StoreItem | null>(null);
   /* Validasi form (catatan CTO 21 Okt): semua field bermasalah ditandai sekaligus. */
@@ -491,8 +518,8 @@ export default function Procurement() {
      di awal. Ubah HANYA tersedia sebelum PO Dikirim, karena setelah
      pengiriman fisik daftar barisnya jadi acuan penerima barang. */
   const [editPo, setEditPo] = useState<StoreItem | null>(null);
-  const [poEditForm, setPoEditForm] = useState<{ item: string; qty: string; unit: string; workshop: string; requester: string; project: string; itemId: string; nota?: string; notaUrl?: string; notaAmount?: string; overReason?: string }>({
-    item: "", qty: "1", unit: "pcs", workshop: "", requester: "", project: "", itemId: "", nota: "", notaUrl: "", notaAmount: "", overReason: "",
+  const [poEditForm, setPoEditForm] = useState<{ item: string; qty: string; unit: string; workshop: string; requester: string; project: string; itemId: string; pickupBy: string; pickupContact: string; detail: string; nota?: string; notaUrl?: string; notaAmount?: string; overReason?: string }>({
+    item: "", qty: "1", unit: "pcs", workshop: "", requester: "", project: "", itemId: "", pickupBy: "", pickupContact: "", detail: "", nota: "", notaUrl: "", notaAmount: "", overReason: "",
   });
   const [editProofUploading, setEditProofUploading] = useState(false);
   const [editProofError, setEditProofError] = useState<string | null>(null);
@@ -860,7 +887,7 @@ export default function Procurement() {
       project: isStok ? "-" : (bigForm.project || "-"),
       vessel: isStok ? "" : bigForm.vessel.trim(),
       warehouse: isStok ? bigForm.warehouse.trim() : "",
-      eta: bigForm.eta || "",
+      eta: bigForm.eta || "", pickupBy: bigForm.pickupBy.trim(), pickupContact: bigForm.pickupContact.trim(), detail: bigForm.detail.trim(),
       docNo, includePpn: bigForm.includePpn, tujuan: bigForm.tujuan,
       receivedQty: 0, returnedQty: 0, status: "Draft", date: todayISO(), revisi: "",
       amendments: [], approvals: [], overrideReason: bigOver ? bigForm.overrideReason.trim() : "",
@@ -868,7 +895,7 @@ export default function Procurement() {
     if (pr && pr.status === "Disetujui") await update("requisitions", pr.id, { status: "Sudah PO" });
     toast(S.tBigCreated.replace("{a}", created.id).replace("{b}", docNo));
     setShowBig(false);
-    setBigForm({ tujuan: "kapal", warehouse: "", prId: "", vendor: "", project: "", vessel: "", eta: "", includePpn: true, override: false, overrideReason: "" });
+    setBigForm({ tujuan: "kapal", warehouse: "", prId: "", vendor: "", project: "", vessel: "", eta: "", includePpn: true, override: false, overrideReason: "", pickupBy: "", pickupContact: "", detail: "" });
     setBigLines([{ name: "", qty: "1", unit: "pcs", price: "", spec: "", need: "", itemId: "" }]);
     } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
   };
@@ -938,6 +965,7 @@ export default function Procurement() {
       date: todayISO(), eta: smallForm.eta, tujuan: smallForm.tujuan,
       project: isStok ? "-" : smallForm.project, vessel: isStok ? "" : smallForm.vessel.trim(),
       warehouse: isStok ? smallForm.warehouse : "",
+      pickupBy: smallForm.pickupBy.trim(), pickupContact: smallForm.pickupContact.trim(), detail: smallForm.detail.trim(),
       nota: "", notaUrl: "", buktiUrl: "",
       docNo: sbPoNumber(nextPoSeq()),
       lines: [{ name: smallForm.item, itemId: smallForm.itemId, qty, unit: smallForm.unit.trim(), price: 0 }],
@@ -1228,7 +1256,7 @@ export default function Procurement() {
     const appr = apprOf(po);
     const defaults: Record<string, string> = {
       requestBy: String(po.requester ?? ""), approvedBy: appr.length > 0 ? String(appr[appr.length - 1]?.by ?? "") : "",
-      driver: "", logistic: "", direktur: "",
+      driver: String(po.pickupBy ?? ""), logistic: "", direktur: "",
     };
     setSignForm(Object.fromEntries(signKeys(po).map((k) => [k, String(saved[k] ?? "").trim() || (defaults[k] ?? "")])));
     setSignTermsForm({
@@ -1273,6 +1301,8 @@ export default function Procurement() {
       [S.xRefPr, po.req ?? "-"],
       [S.proyek, po.project ?? "-"],
       [S.xUtk, po.vessel ?? "-"],
+      [S.fPickupBy, [po.pickupBy, po.pickupContact].filter(Boolean).join(" · ") || "-"],
+      [S.fPoDetail, po.detail || "-"],
       [S.xTgl, fmtTanggal(po.date)],
       [S.eta, po.eta ? fmtTanggal(po.eta) : "-"],
       [S.status, normPo(po.status)],
@@ -1546,6 +1576,7 @@ export default function Procurement() {
       requester: String(po.requester ?? ""),
       project: String(po.project ?? ""),
       itemId: String(po.itemId ?? ""),
+      pickupBy: String(po.pickupBy ?? ""), pickupContact: String(po.pickupContact ?? ""), detail: String(po.detail ?? ""),
       nota: String(po.nota ?? ""),
       notaUrl: String(po.notaUrl ?? po.buktiUrl ?? ""),
       notaAmount: Number(po.notaAmount || 0) > 0 ? String(Number(po.notaAmount)) : "",
@@ -1611,6 +1642,7 @@ export default function Procurement() {
         workshop: poEditForm.workshop.trim(),
         requester: poEditForm.requester.trim(),
         project: poEditForm.project,
+        pickupBy: poEditForm.pickupBy.trim(), pickupContact: poEditForm.pickupContact.trim(), detail: poEditForm.detail.trim(),
         amount: kecil ? notaAmount : amountBaru,
         ...(kecil ? {
           nota: (poEditForm.nota ?? "").trim(),
@@ -1813,7 +1845,7 @@ const sparkValue = useMemo(
     sparkAxis,
     (p) => p.date,
     (p) => Number(p.amount || 0),
-    (v) => Math.round(v.reduce((s, x) => s + x, 0) / 1e9),
+    (v) => v.reduce((s, x) => s + x, 0) / 1e9,
   ),
   [purchaseOrders, sparkAxis],
 );
@@ -1855,10 +1887,10 @@ const sparkVendors = useMemo(() => {
       {modAlert.active && <AlertBannerView items={modAlert.items} onPick={pickNotif} dismiss={modAlert.dismiss} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label={S.kpiActive} value={String(purchaseOrders.length)} icon={<ShoppingCart className="h-5 w-5" />} chip="navy" spark={sparkAxis.map((pt) => ({ name: pt.label, v: sparkPos[pt.key] ?? 0 }))} hint={S.kpiActiveHint} />
-        <KpiCard label={S.kpiOpen} value={fmtRupiah(openPo)} hint={S.kpiOpenHint} icon={<ShoppingCart className="h-5 w-5" />} chip="teal" spark={sparkAxis.map((pt) => ({ name: pt.label, v: sparkValue[pt.key] ?? 0 }))} />
-        <KpiCard label={S.kpiPending} value={S.pendingPrVal.replace("{n}", String(pendingPr))} hint={S.kpiPendingHint} icon={<ClipboardList className="h-5 w-5" />} chip="amber" />
-        <KpiCard label={S.kpiVendor} value={String(vendors.length)} icon={<Factory className="h-5 w-5" />} chip="violet" hint={S.kpiVendorHint} spark={sparkVendors} />
+        <KpiCard onClick={() => setTab("PO Besar (Kantor)")} label={S.kpiActive} value={String(purchaseOrders.length)} icon={<ShoppingCart className="h-5 w-5" />} chip="navy" spark={sparkAxis.map((pt) => ({ name: pt.label, v: sparkPos[pt.key] ?? 0 }))} hint={S.kpiActiveHint} />
+        <KpiCard onClick={() => setTab("PO Besar (Kantor)")} label={S.kpiOpen} value={fmtRupiah(openPo)} hint={S.kpiOpenHint} icon={<ShoppingCart className="h-5 w-5" />} chip="teal" spark={sparkAxis.map((pt) => ({ name: pt.label, v: sparkValue[pt.key] ?? 0 }))} />
+        <KpiCard onClick={() => setTab("PR")} label={S.kpiPending} value={S.pendingPrVal.replace("{n}", String(pendingPr))} hint={S.kpiPendingHint} icon={<ClipboardList className="h-5 w-5" />} chip="amber" />
+        <KpiCard onClick={() => setTab("Vendor")} label={S.kpiVendor} value={String(vendors.length)} icon={<Factory className="h-5 w-5" />} chip="violet" hint={S.kpiVendorHint} spark={sparkVendors} />
       </div>
 
       <div className="mt-4 card">
@@ -1930,6 +1962,7 @@ const sparkVendors = useMemo(() => {
                           </td>
                           <td className="td text-steel-600">
                             <p className="truncate" title={String(po.item)}>{po.item}</p>
+                              {(po.vessel || po.pickupBy) && <p className="truncate text-xs text-steel-500">{[po.vessel, po.pickupBy ? `${S.fPickupBy}: ${String(po.pickupBy)}` : ""].filter(Boolean).join(" · ")}</p>}
                             {(po.qty || po.receivedQty) && (
                               <p className="text-xs text-steel-400">
                                 {S.qtyDiterima.replace("{a}", po.qty ? fmtJumlah(Number(po.qty)) : "-").replace("{b}", fmtJumlah(Number(po.receivedQty || 0)))}
@@ -1977,7 +2010,7 @@ const sparkVendors = useMemo(() => {
                 </table>
                 {bigShown.length === 0 && <EmptyState title={S.emptyBigT} subtitle={S.emptyBigS} />}
                 {bigPager.bar}
-              <PoSummaryCharts spendTitle={S.cardSpendT} spendSub={S.cardSpendS} trenTitle={S.cardTrenT} trenSub={S.cardTrenS} chartKeluar={S.chartKeluar} chartRpM={(n) => S.chartRpM.replace("{n}", n)} emptyText={S.chartNoData} otherLabel={S.chartOther} pos={bigList} inventory={invList} />
+              <PoSummaryCharts spendTitle={S.cardSpendT} spendSub={S.cardSpendS} trenTitle={S.cardTrenT} trenSub={S.cardTrenS} chartKeluar={S.chartKeluar} chartRpM={(n) => fmtRupiah(Number(n) * 1e9)} emptyText={S.chartNoData} otherLabel={S.chartOther} pos={bigList} inventory={invList} />
               </div>
             </div>
           )}
@@ -2040,6 +2073,7 @@ const sparkVendors = useMemo(() => {
                           </td>
                             <td className="td text-steel-600">
                               <p className="truncate" title={String(po.item)}>{po.item}</p>
+                              {(po.vessel || po.pickupBy) && <p className="truncate text-xs text-steel-500">{[po.vessel, po.pickupBy ? `${S.fPickupBy}: ${String(po.pickupBy)}` : ""].filter(Boolean).join(" · ")}</p>}
                               <p className="text-xs text-steel-400">{S.qtyBy.replace("{a}", fmtJumlah(Number(po.qty || 0))).replace("{b}", String(po.requester ?? ""))}</p>
                               {/* Workshop dipindah ke sini sebagai sub-teks supaya
                                   kolom tabel PO Kecil sama persis dengan PO Besar
@@ -2094,7 +2128,7 @@ const sparkVendors = useMemo(() => {
                 </div>
               </div>
               {/* Samakan dengan PO Besar: grafik Donut + tren yang sama persis di bawah tabel. */}
-              <PoSummaryCharts spendTitle={S.cardSpendT} spendSub={S.cardSpendS} trenTitle={S.cardTrenT} trenSub={S.cardTrenS} chartKeluar={S.chartKeluar} chartRpM={(n) => S.chartRpM.replace("{n}", n)} emptyText={S.chartNoData} otherLabel={S.chartOther} pos={smallList} inventory={invList} />
+              <PoSummaryCharts spendTitle={S.cardSpendT} spendSub={S.cardSpendS} trenTitle={S.cardTrenT} trenSub={S.cardTrenS} chartKeluar={S.chartKeluar} chartRpM={(n) => fmtRupiah(Number(n) * 1e9)} emptyText={S.chartNoData} otherLabel={S.chartOther} pos={smallList} inventory={invList} />
             </div>
           )}
 
@@ -2474,6 +2508,7 @@ const sparkVendors = useMemo(() => {
             </Field>
             )}
           </div>
+          <PickupFields value={poEditForm} onChange={(v) => setPoEditForm((f) => ({ ...f, ...v }))} />
           {editPo?.poType === "Kecil" && (
             <div className="space-y-3 rounded-xl border border-steel-200 bg-surface p-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-steel-700">{S.notaBukti}</p>
@@ -2655,7 +2690,10 @@ const sparkVendors = useMemo(() => {
                 <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.kebutuhan}</dt><dd className="text-right font-medium text-navy-900">{String(poDetail.item ?? "-")} · {fmtJumlah(Number(poDetail.qty || 0))} {String(poDetail.unit ?? "")}</dd></div>
                 {poDetail.workshop && <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.workshop}</dt><dd className="text-right font-medium text-navy-900">{String(poDetail.workshop)}</dd></div>}
                 {poDetail.requester && <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.peminta}</dt><dd className="text-right font-medium text-navy-900">{String(poDetail.requester)}</dd></div>}
-                <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.proyek}</dt><dd className="text-right font-medium text-navy-900">{String(poDetail.project ?? "-")}{poDetail.vessel ? ` · ${String(poDetail.vessel)}` : ""}</dd></div>
+                <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.proyek}</dt><dd className="text-right font-medium text-navy-900">{String(poDetail.project ?? "-")}</dd></div>
+                {([[S.fUtk, poDetail.vessel], [S.fPickupBy, [poDetail.pickupBy, poDetail.pickupContact].filter(Boolean).join(" · ")], [S.fPoDetail, poDetail.detail]] as const).map(([label, v]) => (
+                  <div key={label} className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{label}</dt><dd className="text-right font-medium text-navy-900">{String(v || "-")}</dd></div>
+                ))}
               </dl>
             </div>
             <div>
@@ -2733,7 +2771,7 @@ const sparkVendors = useMemo(() => {
             {bigForm.tujuan === "kapal" ? (
               <>
                 <Field label={S.proyekBudget} required error={bigErr.project}>
-                  <Select className="input" value={bigForm.project} onChange={(e) => { setBigErr((x) => ({ ...x, project: "" })); setBigForm({ ...bigForm, project: e.target.value }); }}>
+                  <Select className="input" value={bigForm.project} onChange={(e) => { setBigErr((x) => ({ ...x, project: "" })); setBigForm({ ...bigForm, project: e.target.value, vessel: String(data.projects.find((p) => p.id === e.target.value)?.vessel ?? bigForm.vessel) }); }}>
                     <option value="">{S.optPilihProyek}</option>
                     {data.projects.map((p) => <option key={p.id} value={p.id}>{p.id} - {p.vessel}</option>)}
                   </Select>
@@ -2839,6 +2877,7 @@ const sparkVendors = useMemo(() => {
               </Select>
             </Field>
           </FormGrid>
+          <PickupFields value={bigForm} onChange={(v) => setBigForm((f) => ({ ...f, ...v }))} />
           <p className="text-xs text-steel-500">{S.docSb} <span className="font-mono">{sbPoNumber(nextPoSeq())}</span> {S.docSbFmt}</p>
 
           {bigOver && bigBudget && (
@@ -2932,6 +2971,7 @@ const sparkVendors = useMemo(() => {
               </Select>
             </Field>
           </FormGrid>
+          <PickupFields value={smallForm} onChange={(v) => setSmallForm((f) => ({ ...f, ...v }))} />
           <p className="rounded-lg bg-steel-50 px-3 py-2 text-xs text-steel-600">{S.smallValueHint.replace("{b}", fmtRupiah(PO_KECIL_LIMIT))}</p>
         </div>
       </Modal>

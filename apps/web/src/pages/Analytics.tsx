@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -189,6 +190,7 @@ export default function Analytics() {
 
   const { locale } = useT();
   const S = n_misc[locale];
+  const navigate = useNavigate();
   const [tab, setTab] = useState("Deskriptif");
   /* Section cetak PDF hanya dirender saat benar-benar mengekspor.
      Versi lama selalu memasangnya, termasuk 2 grafik recharts di dalam
@@ -300,7 +302,7 @@ export default function Analytics() {
     const real = monthSeries<{
       bln: string; key: string; isCurrent: boolean; revenue: number; cost: number; projects: number;
     }>(axis, revenue, "revenue");
-    const withCost = real.map((r) => ({ ...r, cost: round1(expense[r.key] ?? 0) }));
+    const withCost = real.map((r) => ({ ...r, cost: expense[r.key] ?? 0 }));
     /* Audit 11 Nov: tidak ada lagi jatuh ke seri seed saat data kosong -
        grafik menampilkan nol yang jujur, bukan angka karangan. */
     return withCost;
@@ -582,7 +584,7 @@ export default function Analytics() {
     const rows = data.projects.filter((p) => p.type === t);
     const budget = rows.reduce((s, p) => s + Number(p.budget || 0), 0);
     const actual = rows.reduce((s, p) => s + Number(p.actual || 0), 0);
-    return { name: t, profit: Math.round((budget - actual) / 1000000000), count: rows.length };
+    return { name: t, profit: (budget - actual) / 1000000000, count: rows.length };
   });
   const profitBranchMap = new Map<string, { budget: number; actual: number; count: number }>();
   for (const p of data.projects) {
@@ -594,7 +596,7 @@ export default function Analytics() {
   }
   const profitByBranch = [...profitBranchMap.entries()].map(([name, r]) => ({
     name,
-    profit: Math.round((r.budget - r.actual) / 1000000000),
+    profit: (r.budget - r.actual) / 1000000000,
     count: r.count,
   }));
   const negCo = data.changeOrders
@@ -846,10 +848,10 @@ const exportPdfReport = async () => {
         {tab === "Deskriptif" && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <KpiCard label={S.kpiRevenueYtd} value={`Rp ${totalRevenue.toLocaleString("id-ID", { maximumFractionDigits: 1 })} M`} delta={S.deltaPctVsMonth.replace("{n}", `${revGrowth >= 0 ? "+" : ""}${revGrowth.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`)} deltaDirection={revGrowth > 0 ? "up" : revGrowth < 0 ? "down" : "flat"} icon={<TrendingUp className="h-5 w-5" />} chip="navy" spark={sparkRevenue} />
-              <KpiCard label={S.kpiAvgMargin} value={`${avgMargin.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`} delta={S.deltaPtVsMonth.replace("{n}", `${marginDiff >= 0 ? "+" : ""}${marginDiff.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`)} deltaDirection={marginDiff > 0 ? "up" : marginDiff < 0 ? "down" : "flat"} icon={<Eye className="h-5 w-5" />} chip="teal" spark={sparkMargin} />
-              <KpiCard label={S.kpiAvgProgress} value={`${avgProgress}%`} delta={S.activeProjectsCount.replace("{n}", String(data.projects.length))} deltaDirection="flat" icon={<Clock className="h-5 w-5" />} chip="violet" spark={sparkProjects} />
-              <KpiCard label={S.kpiOpenNcr} value={String(openNcr)} delta={openNcrCritical > 0 ? S.criticalCount.replace("{n}", String(openNcrCritical)) : S.nihilCritical} deltaDirection={openNcrCritical > 0 ? "down" : "up"} icon={<AlertTriangle className="h-5 w-5" />} chip="rose" spark={ncrTrend} />
+              <KpiCard onClick={() => navigate("/keuangan")} label={S.kpiRevenueYtd} value={fmtRupiah(totalRevenue * 1e9)} delta={S.deltaPctVsMonth.replace("{n}", `${revGrowth >= 0 ? "+" : ""}${revGrowth.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`)} deltaDirection={revGrowth > 0 ? "up" : revGrowth < 0 ? "down" : "flat"} icon={<TrendingUp className="h-5 w-5" />} chip="navy" spark={sparkRevenue} />
+              <KpiCard onClick={() => setTab("Profitabilitas")} label={S.kpiAvgMargin} value={`${avgMargin.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`} delta={S.deltaPtVsMonth.replace("{n}", `${marginDiff >= 0 ? "+" : ""}${marginDiff.toLocaleString("id-ID", { maximumFractionDigits: 1 })}`)} deltaDirection={marginDiff > 0 ? "up" : marginDiff < 0 ? "down" : "flat"} icon={<Eye className="h-5 w-5" />} chip="teal" spark={sparkMargin} />
+              <KpiCard onClick={() => navigate("/proyek")} label={S.kpiAvgProgress} value={`${avgProgress}%`} delta={S.activeProjectsCount.replace("{n}", String(data.projects.length))} deltaDirection="flat" icon={<Clock className="h-5 w-5" />} chip="violet" spark={sparkProjects} />
+              <KpiCard onClick={() => navigate("/qc-safety")} label={S.kpiOpenNcr} value={String(openNcr)} delta={openNcrCritical > 0 ? S.criticalCount.replace("{n}", String(openNcrCritical)) : S.nihilCritical} deltaDirection={openNcrCritical > 0 ? "down" : "up"} icon={<AlertTriangle className="h-5 w-5" />} chip="rose" spark={ncrTrend} />
             </div>
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
@@ -861,7 +863,7 @@ const exportPdfReport = async () => {
                       <CartesianGrid strokeDasharray="3 3" stroke="#EBEBEB" vertical={false} />
                       <XAxis dataKey="bln" tick={{ fontSize: 12 }} stroke="#8F8F8F" axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 12 }} stroke="#8F8F8F" axisLine={false} tickLine={false} />
-                      <Tooltip content={<ChartTooltip formatter={(v) => `Rp ${v} M`} />} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => fmtRupiah(Number(v) * 1e9)} />} />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
                       <Bar dataKey="revenue" name={S.legendRevenue} fill="#2563EB" radius={[4, 4, 0, 0]} isAnimationActive />
                       <Bar dataKey="cost" name={S.legendCost} fill="#FF8A8A" radius={[4, 4, 0, 0]} isAnimationActive />
@@ -1003,7 +1005,7 @@ const exportPdfReport = async () => {
                       <CartesianGrid strokeDasharray="3 3" stroke="#EBEBEB" vertical={false} />
                       <XAxis dataKey="bln" tick={{ fontSize: 11 }} stroke="#8F8F8F" axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 11 }} stroke="#8F8F8F" axisLine={false} tickLine={false} unit=" M" />
-                      <Tooltip content={<ChartTooltip formatter={(v) => `Rp ${v} M`} />} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => fmtRupiah(Number(v) * 1e9)} />} />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
                       <Bar dataKey="revenue" name={locale === "en" ? "Revenue" : "Pendapatan"} fill="#2563EB" radius={[4, 4, 0, 0]} isAnimationActive />
                       <Bar dataKey="ap" name="AP" fill="#FF8A8A" radius={[4, 4, 0, 0]} isAnimationActive />
@@ -1180,7 +1182,7 @@ const exportPdfReport = async () => {
                     <div key={branch}>
                       <div className="mb-1 flex justify-between text-sm">
                         <span className="text-steel-700">{branch} {S.projectCountParen.replace("{n}", String(data.projects.filter((p) => p.branch === branch).length))}</span>
-                        <span className="font-semibold text-navy-900">Rp {(value / 1000000000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} M</span>
+                        <span className="font-semibold text-navy-900">{fmtRupiah(value)}</span>
                       </div>
                       <ProgressBar value={maxBranch ? (value / maxBranch) * 100 : 0} tone="navy" />
                     </div>
@@ -1197,10 +1199,10 @@ const exportPdfReport = async () => {
         {tab === "Profitabilitas" && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <KpiCard label={S.totalPortfolioProfit} value={fmtMiliar(profitByType.reduce((s, d) => s + d.profit * 1000000000, 0))} delta={`${data.projects.length} proyek`} deltaDirection="flat" icon={<TrendingUp className="h-5 w-5" />} chip="navy" spark={sparkRevenue} />
-              <KpiCard label={S.reworkCost} value={fmtRupiah(reworkCost)} delta={S.runningEstimate} deltaDirection="down" icon={<AlertTriangle className="h-5 w-5" />} chip="rose" spark={ncrTrend} />
-              <KpiCard label={S.utilVsTarget} value={`${lastUtil}% / ${utilTarget}%`} delta={lastUtil >= utilTarget ? S.targetReached : S.belowTarget} deltaDirection={lastUtil >= utilTarget ? "up" : "down"} icon={<Clock className="h-5 w-5" />} chip="teal" spark={sparkProjects} />
-              <KpiCard label={S.mostProfitableType} value={profitByType.length ? [...profitByType].sort((a, b) => b.profit - a.profit)[0].name : "-"} delta={profitByType.length ? fmtMiliar([...profitByType].sort((a, b) => b.profit - a.profit)[0].profit * 1000000000) : "-"} deltaDirection="flat" icon={<Eye className="h-5 w-5" />} chip="violet" spark={sparkMargin} />
+              <KpiCard onClick={() => navigate("/proyek")} label={S.totalPortfolioProfit} value={fmtMiliar(profitByType.reduce((s, d) => s + d.profit * 1000000000, 0))} delta={`${data.projects.length} proyek`} deltaDirection="flat" icon={<TrendingUp className="h-5 w-5" />} chip="navy" spark={sparkRevenue} />
+              <KpiCard onClick={() => navigate("/qc-safety")} label={S.reworkCost} value={fmtRupiah(reworkCost)} delta={S.runningEstimate} deltaDirection="down" icon={<AlertTriangle className="h-5 w-5" />} chip="rose" spark={ncrTrend} />
+              <KpiCard onClick={() => navigate("/equipment")} label={S.utilVsTarget} value={`${lastUtil}% / ${utilTarget}%`} delta={lastUtil >= utilTarget ? S.targetReached : S.belowTarget} deltaDirection={lastUtil >= utilTarget ? "up" : "down"} icon={<Clock className="h-5 w-5" />} chip="teal" spark={sparkProjects} />
+              <KpiCard onClick={() => navigate("/proyek")} label={S.mostProfitableType} value={profitByType.length ? [...profitByType].sort((a, b) => b.profit - a.profit)[0].name : "-"} delta={profitByType.length ? fmtMiliar([...profitByType].sort((a, b) => b.profit - a.profit)[0].profit * 1000000000) : "-"} deltaDirection="flat" icon={<Eye className="h-5 w-5" />} chip="violet" spark={sparkMargin} />
             </div>
             <div className={`grid grid-cols-1 gap-5 ${SHOW_BRANCH_WIDGETS ? "lg:grid-cols-2" : ""}`}>
               <Card>
@@ -1211,7 +1213,7 @@ const exportPdfReport = async () => {
                       <CartesianGrid strokeDasharray="3 3" stroke="#EBEBEB" vertical={false} />
                       <XAxis dataKey="name" tick={{ fontSize: 12 }} stroke="#8F8F8F" axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 12 }} stroke="#8F8F8F" axisLine={false} tickLine={false} />
-                      <Tooltip content={<ChartTooltip formatter={(v) => `Rp ${v} M`} />} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => fmtRupiah(Number(v) * 1e9)} />} />
                       <Bar dataKey="profit" name={S.profitLabel} fill="#2563EB" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -1225,7 +1227,7 @@ const exportPdfReport = async () => {
                       <CartesianGrid strokeDasharray="3 3" stroke="#EBEBEB" vertical={false} />
                       <XAxis dataKey="name" tick={{ fontSize: 12 }} stroke="#8F8F8F" axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 12 }} stroke="#8F8F8F" axisLine={false} tickLine={false} />
-                      <Tooltip content={<ChartTooltip formatter={(v) => `Rp ${v} M`} />} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => fmtRupiah(Number(v) * 1e9)} />} />
                       <Bar dataKey="profit" name={S.profitLabel} fill="#E61919" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>

@@ -1640,9 +1640,9 @@ const projectCostRows = useMemo(() => Array.from(projectCostSummaries.entries())
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {/* F3-H-02: Total · Sedang terpakai · Dalam maintenance (kalibrasi + service). */}
-        <KpiCard label={D.kpiTotal} value={String(equipment.length)} icon={<Cpu className="h-5 w-5" />} chip="navy" spark={equipTotalTrend} hint={S.eqKpiTotalHint} />
-        <KpiCard label={D.kpiInUse} value={String(equipment.filter((e) => String(e.status) === "Terpakai" || activeLoanOf(e, data.bookings ?? [], todayISO())).length)} icon={<Gauge className="h-5 w-5" />} chip="teal" />
-        <KpiCard label={D.kpiMaint} value={String(equipment.filter((e) => String(e.status) === "Maintenance" || activeMaintOf(e, data.maintenances ?? [])).length)} hint={D.kpiMaintHint} icon={<Wrench className="h-5 w-5" />} chip="amber" />
+        <KpiCard onClick={() => setTab("Register")} label={D.kpiTotal} value={String(equipment.length)} icon={<Cpu className="h-5 w-5" />} chip="navy" spark={equipTotalTrend} hint={S.eqKpiTotalHint} />
+        <KpiCard onClick={() => setTab("Utilisasi")} label={D.kpiInUse} value={String(equipment.filter((e) => String(e.status) === "Terpakai" || activeLoanOf(e, data.bookings ?? [], todayISO())).length)} icon={<Gauge className="h-5 w-5" />} chip="teal" />
+        <KpiCard onClick={() => setTab("Register")} label={D.kpiMaint} value={String(equipment.filter((e) => String(e.status) === "Maintenance" || activeMaintOf(e, data.maintenances ?? [])).length)} hint={D.kpiMaintHint} icon={<Wrench className="h-5 w-5" />} chip="amber" />
       </div>
 
       <div className="mt-4 card">

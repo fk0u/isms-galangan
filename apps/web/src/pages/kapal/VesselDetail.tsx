@@ -1,3 +1,4 @@
+import MaterialOutCard from "../../components/MaterialOutCard";
 import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, Ship, FileCheck2, History, Plus, Pencil, ShieldCheck, ClipboardCheck, Anchor, Trash2 } from "lucide-react";
@@ -671,6 +672,7 @@ export default function VesselDetail() {
 
           {tab === "Rencana & Operasional" && (
             <div className="space-y-5">
+              <MaterialOutCard vessel={String(v.name ?? "")} />
               <Card className="p-5">
                 <h3 className="text-sm font-semibold text-navy-900">{S.vdPlanTitle.replace("{a}", String(baseYear + 1)).replace("{b}", String(baseYear + 5))}</h3>
                 <p className="mt-0.5 text-xs text-steel-500">{S.vdPlanSub}</p>

@@ -1,0 +1,19 @@
+meta {
+  name: POST attendance devices id push-all
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/api/attendance/devices/:id/push-all
+  body: json
+  auth: inherit
+}
+
+params:path {
+  id: {{id}}
+}
+
+body:json {
+  {}
+}

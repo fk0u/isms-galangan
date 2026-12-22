@@ -70,7 +70,9 @@ import {
   isClassApprovalSatisfied,
 } from "../../utils/classApprovalBlockers";
 import { getSetting } from "../../utils/settings";
-import { sbInvoiceMath, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT } from "../../utils/sb";
+import BillingProgressCard from "../../components/BillingProgressCard";
+import MaterialOutCard from "../../components/MaterialOutCard";
+import { nextInvoiceNumber, sbInvoiceMath, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT } from "../../utils/sb";
 import { exportExcel } from "../../utils/export";
 import { readSheetRows } from "../../utils/readSheet";
 import DockPlanCard from "./DockPlanCard";
@@ -174,6 +176,8 @@ export default function ProjectDetail() {
   }, [tabParams]);
 
   const [showScope, setShowScope] = useState(false);
+  /* null = menambah; angka = mengubah baris itu. */
+  const [editScope, setEditScope] = useState<number | null>(null);
   const [scopeVal, setScopeVal] = useState({ service: "", harga: "", deskripsi: "" });
   /* Pratinjau impor ruang lingkup: berkas dibaca dulu, disimpan setelah dikonfirmasi. */
   const [scopePreview, setScopePreview] = useState<{ file: string; rows: ImportPreviewRow[]; items: { service: string; lokasi?: string; deskripsi?: string }[] } | null>(null);
@@ -984,7 +988,8 @@ const createWarranty = async (wbsTask?: string) => {
         });
         try {
           await add("invoices", {
-            id: invId, client: project.client, project: pid, vessel: String(project.vessel ?? ""), amount,
+            id: invId, noInv: nextInvoiceNumber(data.invoices ?? [], todayISO()), date: todayISO(),
+            client: project.client, project: pid, vessel: String(project.vessel ?? ""), amount,
             due, status: "Draft", paymentTerm: `Termin ${String(b.milestone)}`,
             billingType: "Milestone", type: "Milestone", milestoneRef: `BAST ${String(b.id)}`,
             bastId: String(b.id),
@@ -1169,14 +1174,28 @@ const createWarranty = async (wbsTask?: string) => {
       ...(rawHarga > 0 ? { harga: rawHarga } : {}),
       ...(scopeVal.deskripsi.trim() ? { deskripsi: scopeVal.deskripsi.trim() } : {}),
     };
-    const nextScope = [...scopeList(project.scope), item];
+    const current = scopeList(project.scope);
+    const before = editScope !== null ? current[editScope] : undefined;
+    if (current.some((s, i) => i !== editScope && s.service === item.service)) { toast(S.detScopeDup.replace("{a}", item.service), "info"); return; }
+    const nextScope = before
+      ? current.map((s, i) => (i === editScope ? { ...item, ...(before.lokasi ? { lokasi: before.lokasi } : {}) } : s))
+      : [...current, item];
     const totalP = scopeTotal(nextScope);
     const patch: Record<string, unknown> = { scope: nextScope };
-    if (totalP > 0) patch.budget = totalP;
+    /* Saat mengubah, nilai kontrak hanya ikut bila memang berasal dari jumlah
+       lingkup. Kontrak yang diisi sendiri tidak boleh tertimpa diam-diam. */
+    if (totalP > 0 && (!before || scopeTotal(current) === (Number(project.budget) || 0))) patch.budget = totalP;
     try {
       await update("projects", pid, patch);
-      log("menambah lingkup", `${pid} · ${item.service}`, "Proyek");
-      toast(S.detToastScopeAdd);
+      // Tahapan WBS menunjuk lingkup lewat namanya, jadi ganti nama ikut diteruskan.
+      if (before && before.service !== item.service) {
+        const rows = wbsFor(pid) as WbsExt[];
+        const kena = (w: WbsExt): boolean => (w.category || w.scopeRef || "").trim() === before.service;
+        if (rows.some(kena)) await saveWbsWithConflictRetry(rows.map((w) => (kena(w) ? { ...w, category: item.service, scopeRef: item.service } : w)));
+      }
+      log(before ? "mengubah lingkup" : "menambah lingkup", `${pid} · ${item.service}`, "Proyek");
+      toast(before ? S.detToastScopeEdit : S.detToastScopeAdd);
+      setEditScope(null);
       setScopeVal({ service: "", harga: "", deskripsi: "" });
       setShowScope(false);
     } catch {
@@ -1516,6 +1535,11 @@ const createWarranty = async (wbsTask?: string) => {
         <div className="p-5">
           {tab === "Ringkasan" && (
             <div className="space-y-6">
+              {/* Revisi klien 22 Des: tagihan & material proyek terlihat langsung di ringkasan. */}
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-[2fr_3fr]">
+                <BillingProgressCard projectId={pid} contract={Number(project.budget) || 0} progress={Number(project.progress) || 0} />
+                <MaterialOutCard projectId={pid} vessel={String(project.vessel ?? "")} />
+              </div>
               {/* Banner Panduan Step-by-Step Awal Proyek */}
               {(wbs.length === 0 || teamIds.length <= 1) && (
                 <div className="rounded-2xl border border-ocean-200 bg-ocean-50/60 p-4 shadow-2xs">
@@ -1557,7 +1581,7 @@ const createWarranty = async (wbsTask?: string) => {
                           <input type="file" accept=".xlsx,.csv" className="hidden" aria-label={S.detScopeImport}
                             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importScope(f); }} />
                         </label>
-                        <button className="btn-secondary text-xs" onClick={() => setShowScope(true)}><Plus className="h-3.5 w-3.5" /> {S.addBtn}</button>
+                        <button className="btn-secondary text-xs" onClick={() => { setEditScope(null); setScopeVal({ service: "", harga: "", deskripsi: "" }); setShowScope(true); }}><Plus className="h-3.5 w-3.5" /> {S.addBtn}</button>
                       </>
                     )}
                   </div>
@@ -1572,7 +1596,15 @@ const createWarranty = async (wbsTask?: string) => {
                         {s.deskripsi ? <span className="block text-xs text-steel-500">{s.deskripsi}</span> : null}
                       </span>
                       {canAutoWrite && (
-                        <button className="hidden rounded p-1 text-rose-400 hover:bg-rose-50 group-hover:block" onClick={() => setDelScope(i)} title={S.detScopeDelTitle}><Trash2 className="h-3.5 w-3.5" /></button>
+                        /* Selalu tampak: tombol yang baru muncul saat hover tidak bisa dipakai di HP. */
+                        <span className="flex shrink-0 items-center gap-1">
+                          <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => {
+                            setEditScope(i);
+                            setScopeVal({ service: s.service, harga: s.harga ? String(s.harga) : "", deskripsi: s.deskripsi ?? "" });
+                            setShowScope(true);
+                          }}><Pencil className="h-3.5 w-3.5" /> {S.editBtn}</button>
+                          <button type="button" className="rounded p-1.5 text-rose-500 hover:bg-rose-50" onClick={() => setDelScope(i)} title={S.detScopeDelTitle} aria-label={S.detScopeDelTitle}><Trash2 className="h-3.5 w-3.5" /></button>
+                        </span>
                       )}
                     </li>
                   ))}
@@ -3852,8 +3884,8 @@ const createWarranty = async (wbsTask?: string) => {
       </Modal>
 
       {/* Modal scope */}
-      <Modal open={showScope} onClose={() => setShowScope(false)} title={S.detScopeModal}
-        footer={<><button className="btn-secondary" onClick={() => setShowScope(false)}>{S.cancelBtn}</button><button className="btn-primary" onClick={saveScope}>{S.addBtn}</button></>}>
+      <Modal open={showScope} onClose={() => setShowScope(false)} title={editScope !== null ? S.detScopeEditModal : S.detScopeModal}
+        footer={<><button className="btn-secondary" onClick={() => setShowScope(false)}>{S.cancelBtn}</button><button className="btn-primary" onClick={() => void busy.run("save-scope", saveScope)} disabled={busy.isBusy("save-scope")}>{editScope !== null ? S.saveBtn : S.addBtn}</button></>}>
         <div className="grid gap-3">
           <Field label={S.prjScopeType} required>
             <input className="input" placeholder={S.detScopeTypePh2} value={scopeVal.service} onChange={(e) => setScopeVal((v) => ({ ...v, service: e.target.value }))} />
