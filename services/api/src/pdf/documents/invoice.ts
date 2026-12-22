@@ -21,15 +21,18 @@
  * bisa diaudit.
  */
 import { Document, type DocOptions } from "../document.js";
-import { keyValue, table, callout, signatures, spacer, divider } from "../blocks.js";
-import { companyKop, docNote, docTitle, longDate, rupiah, L, type Locale } from "./shared.js";
+import { paragraph, table, callout, spacer, drawText, drawLine, textWidth, type Block } from "../blocks.js";
+import { wrap } from "../measure.js";
+import { COLOR, STROKE, TYPE } from "../theme.js";
+import { companyKop, docTitle, longDate, money, KOP, L, type Locale } from "./shared.js";
+import { terbilangAngka } from "./kwitansi.js";
 
 export interface InvoiceLine {
   desc: string;
   qty: string;
   unit: string;
-  /** Harga satuan untuk material; tarif/jam untuk jasa. */
-  price: string;
+  /** Nilai baris (rupiah). QTY/satuan tidak dicetak (revisi klien 22 Des). */
+  amount: number;
   /** Jam kerja - hanya untuk baris jasa. */
   hours: string;
   kategori: string;
@@ -67,11 +70,93 @@ export interface InvoiceInput {
   paidAt?: string;
   paidRef?: string;
   signer: string;
+  /** Jabatan penanda tangan, mis. "Manajer Utama". */
+  signerTitle?: string;
+  /** Kota di baris "Samarinda, 22 Desember 2026". */
+  city?: string;
+  /** Untuk perhatian (ATTN) di alamat tujuan. */
+  attn?: string;
+  /** Rekening tujuan pembayaran yang dipilih pada invoice. */
+  bank?: InvoiceBank;
   locale?: Locale;
+}
+
+export interface InvoiceBank {
+  bank: string;
+  no: string;
+  name: string;
 }
 
 function isBlank(v: unknown): boolean {
   return v === null || v === undefined || String(v).trim() === "" || String(v).trim() === "-";
+}
+
+/** Blok penutup dua kolom: rekening pembayaran di kiri, tanda tangan di kanan.
+ *  Satu segmen utuh supaya tanda tangan tidak pernah terpisah dari rekeningnya. */
+function closingBlock(input: InvoiceInput, locale: Locale): Block {
+  const lh = 5;
+  const signGap = 24; // ruang tanda tangan basah + stempel
+  return {
+    spaceBefore: 6,
+    plan: (ctx, width) => {
+      const leftW = width * 0.52;
+      const rightX = width * 0.58;
+      const rightW = width - rightX;
+      const bank = input.bank;
+      const rows: Array<[string, string]> = bank
+        ? [["BANK", bank.bank], ["AC.", bank.no], ["A/N.", bank.name]]
+        : [];
+      const wrapW = leftW - 18;
+      const laid = rows.map(([k, v]) => ({ k, lines: wrap(ctx.pdf, v, wrapW, { font: "bold", size: TYPE.base, embedded: ctx.embedded }) }));
+      const leftH = bank ? lh * (1 + laid.reduce((n, r) => n + r.lines.length, 0)) : 0;
+      const rightH = lh * 2 + signGap + lh * 2 + 2;
+      return {
+        splittable: false,
+        segments: [{
+          height: Math.max(leftH, rightH),
+          draw: (c, rec, x, y) => {
+            const base = lh * 0.75;
+            if (bank) {
+              drawText(c, rec, L(locale, "Pembayaran ditransfer ke :", "Please transfer payment to:"), x, y + base, leftW, { font: "bold", size: TYPE.base });
+              let cy = y + lh;
+              for (const r of laid) {
+                drawText(c, rec, r.k, x, cy + base, 14, { size: TYPE.base });
+                r.lines.forEach((t, i) => {
+                  drawText(c, rec, i === 0 ? `: ${t}` : `  ${t}`, x + 14, cy + base, leftW - 14, { font: "bold", size: TYPE.base });
+                  cy += lh;
+                });
+              }
+            }
+            const rx = x + rightX;
+            const mid = (t: string, yy: number, font: "regular" | "bold"): void =>
+              drawText(c, rec, t, rx, yy, rightW, { font, size: TYPE.base, align: "center" });
+            mid(`${input.city || "Samarinda"}, ${longDate(input.tanggal)}`, y + base, "regular");
+            mid(KOP.name, y + lh + base, "bold");
+            const nameY = y + lh * 2 + signGap + base;
+            mid(input.signer, nameY, "bold");
+            const half = Math.min(rightW / 2, Math.max(18, textWidth(c, input.signer, { font: "bold", size: TYPE.base }) / 2));
+            drawLine(c, rec, rx + rightW / 2 - half, nameY + 1, rx + rightW / 2 + half, nameY + 1, COLOR.navy, STROKE.thin);
+            mid(input.signerTitle || "Manajer Utama", nameY + lh, "regular");
+          },
+        }],
+      };
+    },
+  };
+}
+
+/** "Satu Juta Dua Ratus Ribu Rupiah" untuk baris terbilang. */
+export function terbilangInvoice(n: number): string {
+  const v = Math.round(Math.abs(n));
+  const kata = v === 0 ? "nol" : terbilangAngka(v);
+  return `${kata} rupiah`.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+}
+
+/** Snapshot cetak lama (sebelum 22 Des) hanya menyimpan `price` teks "Rp 1.000"
+ *  dan qty; cetak ulangnya tetap harus menampilkan angka yang benar. */
+function lineAmount(l: InvoiceLine): number {
+  if (Number.isFinite(l.amount)) return l.amount;
+  const price = Number(String((l as { price?: unknown }).price ?? "").replace(/[^\d]/g, "")) || 0;
+  return price * (Number(l.qty) || 1);
 }
 
 export function invoiceDoc(input: InvoiceInput, opts: DocOptions = {}): Document {
@@ -83,154 +168,100 @@ export function invoiceDoc(input: InvoiceInput, opts: DocOptions = {}): Document
   });
 
   d.add(companyKop());
-  d.add(
-    docTitle({
-      title: L(locale, "INVOICE", "INVOICE"),
-      ref: `${L(locale, "No", "No")}. ${input.no}`,
-    }),
-  );
+  d.add(docTitle({ title: "INVOICE", ref: `${L(locale, "Nomor", "Number")} : ${input.no}` }));
 
-  const pairs = [
-    { label: L(locale, "Tanggal", "Date"), value: longDate(input.tanggal) },
-    { label: L(locale, "Kepada", "Bill to"), value: input.client },
-    { label: L(locale, "Proyek", "Project"), value: input.project },
-  ];
-  // Baris kapal selalu ada (K17-FIN-03): penanda jelas bila memang tidak ada kapal, bukan hilang.
-  pairs.push({ label: L(locale, "Kapal", "Vessel"), value: isBlank(input.vessel) ? L(locale, "Tanpa kapal", "No vessel") : String(input.vessel) });
-  if (!isBlank(input.paymentTerm)) {
-    pairs.push({ label: L(locale, "Termin", "Term"), value: String(input.paymentTerm) });
-  }
-  if (!isBlank(input.billingType)) {
-    pairs.push({ label: L(locale, "Jenis", "Type"), value: String(input.billingType) });
-  }
-  pairs.push({ label: L(locale, "Jatuh Tempo", "Due Date"), value: longDate(input.due) });
-
-  d.add(keyValue({ labelW: 35, pairs }));
-  if (!isBlank(input.milestoneRef)) {
-    d.add(spacer(1));
-    d.add(keyValue({ labelW: 35, pairs: [{ label: L(locale, "Milestone", "Milestone"), value: String(input.milestoneRef) }] }));
-  }
+  const line = (text: string, font: "regular" | "bold" | "italic" = "regular"): void => {
+    d.add(paragraph({ text, font, size: 9.5 }));
+  };
+  line(L(locale, "Kepada Yth,", "To:"));
+  line(input.client, "bold");
+  if (!isBlank(input.attn)) line(`ATTN : ${String(input.attn)}`);
+  line(L(locale, "di Tempat", ""));
   d.add(spacer(2));
+
+  // Baris kapal selalu ada (K17-FIN-03): penanda jelas bila memang tidak ada kapal, bukan hilang.
+  const kapal = isBlank(input.vessel) ? L(locale, "(tanpa kapal)", "(no vessel)") : String(input.vessel);
+  line(L(locale, "Dengan Hormat,", "Dear Sir/Madam,"), "italic");
+  /* Kalimatnya netral (tidak menyebut "telah selesai"): invoice yang sama juga
+     dipakai untuk uang muka dan progres, saat pekerjaan memang belum selesai. */
+  line(
+    L(
+      locale,
+      `Sehubungan dengan kegiatan docking/undocking & repair ${kapal} di PT. Syukur Bersaudara, maka dengan ini kami memohon pembayaran tagihan perbaikan kapal berikut rinciannya:`,
+      `In connection with the docking/undocking & repair of ${kapal} at PT. Syukur Bersaudara, we hereby request payment of the ship repair charges detailed below:`,
+    ),
+    "italic",
+  );
+  const refs = [
+    isBlank(input.billingType) ? "" : `${L(locale, "Jenis tagihan", "Billing type")}: ${String(input.billingType)}`,
+    isBlank(input.milestoneRef) ? "" : `${L(locale, "Referensi", "Reference")}: ${String(input.milestoneRef)}`,
+    isBlank(input.due) ? "" : `${L(locale, "Jatuh tempo", "Due date")}: ${longDate(input.due)}`,
+  ].filter((t) => t !== "");
+  if (refs.length > 0) d.add(paragraph({ text: refs.join("  |  "), size: 8.5, color: COLOR.steel }));
+  d.add(spacer(1));
 
   /* Baris rincian. Invoice impor tidak punya `lines`, jadi agregat
      jasa/material-nya diturunkan jadi dua baris supaya dokumen tetap
      bisa diperiksa tanpa melihat aplikasi. */
   const detail =
     input.lines.length > 0
-      ? input.lines
+      ? input.lines.map((l) => ({ desc: l.desc, amount: lineAmount(l) }))
       : [
-          { desc: L(locale, "Jasa perbaikan & pemeliharaan", "Repair & maintenance services"), qty: "1", unit: L(locale, "Paket", "Lot"), price: input.jasaTotal, hours: "", kategori: "Jasa" },
-          { desc: L(locale, "Material & suku cadang", "Materials & spare parts"), qty: "1", unit: L(locale, "Paket", "Lot"), price: input.matTotal, hours: "", kategori: "Material" },
-        ].filter((l) => l.price > 0).map((l) => ({ ...l, price: rupiah(l.price) }));
+          { desc: L(locale, `Rincian Biaya Jasa ${kapal}`, `Service charges ${kapal}`), amount: input.jasaTotal },
+          { desc: L(locale, `Rincian Biaya Material ${kapal}`, `Material charges ${kapal}`), amount: input.matTotal },
+        ].filter((l) => l.amount > 0);
 
-  if (detail.length > 0) {
-    d.add(
-      table({
-        head: [
-          L(locale, "No", "No"),
-          L(locale, "Uraian", "Description"),
-          L(locale, "Ket", "Unit"),
-          L(locale, "Harga", "Price"),
-        ],
-        widths: [10, "auto", 16, 30],
-        align: ["center", "left", "center", "right"],
-        rows: detail.map((l, i) => [
-          String(i + 1),
-          l.desc,
-          l.unit === "" ? l.qty : `${l.qty} ${l.unit}`,
-          l.price,
-        ]),
-      }),
-    );
-  } else {
+  const total = input.jasaTotal + input.matTotal > 0 ? input.jasaTotal + input.matTotal : input.amount;
+  if (detail.length === 0) {
     /* Tidak ada rincian DAN tidak ada agregat. Dicetak apa adanya - dokumen
        kosong lebih jujur daripada dokumen yang terlihat lengkap. */
     d.add(callout([L(locale, "Invoice ini tidak memiliki rincian: baik baris pekerjaan maupun nilai jasa/material.", "This invoice has no line items and no service/material totals.")]));
   }
 
-  d.add(spacer(2));
-  d.add(divider());
-
-  /* Rincian pajak. SKDT berarti Structured Invoice - PPN 0 itu disengaja,
-     jadi angkanya tetap dicetak apa adanya supaya selisih 0 bisa terlihat
-     dan bukan disalahartikan sebagai bug. */
-  /* #277: rincian jasa/material → total → DPP → PPN (+ porsi jasa) → PPh
-     jasa (material tidak kena PPh) → neto. DPP = 11/12 × total. */
-  const total = input.jasaTotal + input.matTotal > 0 ? input.jasaTotal + input.matTotal : input.amount;
-  const ppnJasa = input.skdt ? 0 : Math.round((input.jasaTotal * 11 / 12) * input.ppnRate / 100);
-  const taxRows: string[][] = [];
-  if (input.jasaTotal > 0) taxRows.push([L(locale, "Total Jasa", "Total services"), rupiah(input.jasaTotal)]);
-  if (input.matTotal > 0) taxRows.push([L(locale, "Total Material", "Total materials"), rupiah(input.matTotal)]);
-  taxRows.push([L(locale, "Total Keseluruhan", "Grand subtotal"), rupiah(total)]);
-  taxRows.push([L(locale, "DPP (11/12 × total)", "Tax base (11/12 × total)"), rupiah(input.dpp)]);
-  if (input.ppnAmt > 0 || input.ppnRate > 0) {
-    taxRows.push([`PPN ${input.ppnRate}%`, rupiah(input.ppnAmt)]);
-    if (input.jasaTotal > 0 && input.matTotal > 0) taxRows.push([L(locale, "   di antaranya PPN jasa", "   of which VAT on services"), rupiah(ppnJasa)]);
-  }
-  if (input.pphAmt > 0 || input.pphRate > 0) {
-    taxRows.push([`PPh ${input.pphRate}% ${L(locale, "(jasa)", "(services)")}`, rupiah(-input.pphAmt)]);
-  }
-  taxRows.push([L(locale, "Neto Invoice", "Invoice total"), rupiah(input.neto)]);
-  d.add(
-    table({
-      head: ["", ""],
-      widths: ["auto", 34],
-      align: ["left", "right"],
-      rows: taxRows,
-    }),
-  );
-
-  /* Potongan DP dan retensi dicetak terpisah dari neto supaya pembaca tahu
-     selisih "amount != neto" itu disengaja, bukan kesalahan aritmetika. */
+  /* Satu tabel dua kolom: rincian lalu Total, pajak, Grand Total. Subtotal
+     Jasa/Material sengaja tidak dicetak (revisi klien 22 Des). */
+  const desimal = [total, input.dpp, input.ppnAmt, input.pphAmt, input.neto, ...detail.map((l) => l.amount)]
+    .some((n) => Math.abs(n - Math.round(n)) >= 0.005) ? 2 : 0;
+  const rp = (n: number): string => money(n, desimal);
+  const rows: string[][] = detail.map((l) => [l.desc, rp(l.amount)]);
+  rows.push([L(locale, "TOTAL", "TOTAL"), rp(total)]);
+  /* SKDT berarti tanpa PPN - angka 0 tetap dicetak apa adanya supaya tidak
+     disangka terlewat. DPP = 11/12 x total. */
+  rows.push([L(locale, "DPP (11/12 x Total)", "Tax base (11/12 x Total)"), rp(input.dpp)]);
+  if (input.ppnAmt > 0 || input.ppnRate > 0) rows.push([`PPN ${input.ppnRate}%${input.skdt ? " (SKDT)" : ""}`, rp(input.ppnAmt)]);
+  if (input.pphAmt > 0) rows.push([`PPh ${input.pphRate}% ${L(locale, "(dari jasa)", "(on services)")}`, rp(-input.pphAmt)]);
   if (input.dpApplied > 0) {
     const ref = isBlank(input.dpRef) ? "" : ` (${String(input.dpRef)})`;
-    d.add(spacer(1));
-    d.add(
-      callout([
-        `${L(locale, "Sudah termasuk dipotong", "Deducted upfront")}: ${rupiah(input.dpApplied)}${ref}`,
-      ]),
-    );
+    rows.push([`${L(locale, "Potongan uang muka", "Down payment deducted")}${ref}`, rp(-input.dpApplied)]);
   }
-  if (input.retentionAmt > 0) {
-    d.add(spacer(1));
-    d.add(
-      callout([
-        `${L(locale, "Retensi ditahan", "Retention withheld")}: ${rupiah(input.retentionAmt)}`,
-      ]),
-    );
-  }
+  /* Retensi hanya baris pengurang bila memang ikut mengurangi neto (neto dari
+     amount - retensi); bila ada grandTotal, retensinya sekadar keterangan. */
+  const retensiMemotong = input.retentionAmt > 0 && !(input.grandTotal > 0);
+  if (retensiMemotong) rows.push([L(locale, "Retensi ditahan", "Retention withheld"), rp(-input.retentionAmt)]);
+  rows.push(["GRAND TOTAL", rp(input.neto)]);
+  d.add(
+    table({
+      head: [L(locale, "Uraian", "Description"), L(locale, "Jumlah (Rp)", "Amount (Rp)")],
+      widths: ["auto", 48],
+      align: ["left", "right"],
+      rows,
+      totalRow: rows.length - 1,
+      labelCol: 0,
+      zebra: false,
+      fontSize: 9.5,
+    }),
+  );
+  d.add(spacer(2));
+  d.add(paragraph({ text: `${L(locale, "Terbilang", "In words")} : # ${terbilangInvoice(input.neto)} #`, font: "italic", size: 9.5 }));
 
-  if (input.skdt) {
-    d.add(spacer(1));
-    d.add(callout([L(locale, "SKDT - Structured Invoice, tanpa PPN.", "SKDT - Structured Invoice, no VAT.")]));
+  if (input.retentionAmt > 0 && !retensiMemotong) {
+    d.add(paragraph({ text: `${L(locale, "Retensi ditahan", "Retention withheld")}: Rp ${rp(input.retentionAmt)}`, size: 8.5, color: COLOR.steel }));
   }
-
   if (!isBlank(input.paidAt)) {
     d.add(spacer(1));
-    d.add(
-      callout([
-        `${L(locale, "LUNAS", "PAID")} - ${longDate(String(input.paidAt))}${isBlank(input.paidRef) ? "" : ` / ${String(input.paidRef)}`}`,
-      ]),
-    );
+    d.add(callout([`${L(locale, "LUNAS", "PAID")} - ${longDate(String(input.paidAt))}${isBlank(input.paidRef) ? "" : ` / ${String(input.paidRef)}`}`]));
   }
 
-  d.add(spacer(4));
-  d.add(
-    signatures([
-      { role: L(locale, "Mengetahui", "Approved by"), name: input.signer, rows: 5 },
-      { role: L(locale, "Pelanggan", "Customer"), name: "", rows: 5 },
-    ]),
-  );
-
-  d.addAll(
-    docNote([
-      L(
-        locale,
-        "Invoice ini dibuat dari data pembukuan sistem. Nominal, pajak, dan tempo pembayaran mengikuti baris invoice yang tercatat.",
-        "This invoice is generated from the system's billing records. Amounts, taxes, and payment term follow the recorded invoice row.",
-      ),
-    ]),
-  );
-
+  d.add(closingBlock(input, locale));
   return d;
 }

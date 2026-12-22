@@ -1,4 +1,4 @@
-import { formatStockWithBase, issueBase, plateCutKg, totalBase } from "../src/utils/stockIssue";
+import { conversionFromSheet, cutTotals, formatStockWithBase, issueBase, plateCutKg, sheetFromName, totalBase } from "../src/utils/stockIssue";
 
 /* F3-G-03: barang keluar eceran (kemasan terbuka) & potongan plat. */
 declare const process: { exit(code: number): never };
@@ -28,6 +28,19 @@ const plat = { baseUnit: "kg", perUnit: 1100, dims: { lengthMm: 6000, widthMm: 1
 const cut = plateCutKg(plat, 1500, 750);
 assert("Potongan 1500×750 dari 6000×1500 = 1/8 berat (106 kg)", cut === 106, String(cut));
 assert("Potongan melebihi lembar ditolak", plateCutKg(plat, 7000, 100) === null);
+
+
+/* Revisi klien 22 Des: potongan kecil dengan total ukuran, bukan hanya berat. */
+const t1 = cutTotals(plat, [{ lengthMm: 1000, widthMm: 500, pcs: 3 }, { lengthMm: 1500, widthMm: 1000, pcs: 1 }]);
+assert("4 potongan = 3 m2 dan 282,667 kg (sama dengan server)", t1?.pcs === 4 && t1.areaM2 === 3 && t1.weightKg === 282.667, JSON.stringify(t1));
+const batang = conversionFromSheet({ lengthMm: 6000, weightKg: 60 });
+const t2 = batang ? cutTotals(batang, [{ lengthMm: 750, pcs: 4 }]) : null;
+assert("Batang 6 m: 4 x 750 mm = 3 m, 30 kg", t2?.baseQty === 3 && t2.lengthM === 3 && t2.weightKg === 30, JSON.stringify(t2));
+assert("Jumlah potongan pecahan ditolak", cutTotals(plat, [{ lengthMm: 10, widthMm: 10, pcs: 1.5 }]) === null);
+const nm = sheetFromName("Plat 8mmx5'x20'");
+assert("Ukuran dari nama katalog: 8 x 1524 x 6096", nm?.thicknessMm === 8 && nm.widthMm === 1524 && nm.lengthMm === 6096, JSON.stringify(nm));
+assert("Berat lembar dari tebal = 583,43 kg", !!nm && conversionFromSheet(nm)?.perUnit === 583.43);
+assert("Nama tanpa ukuran lembar = null", sheetFromName("RING PLAT 1/2 BIASA") === null);
 
 if (failures > 0) {
   console.error(`stock-issue-probe: ${failures} gagal.`);

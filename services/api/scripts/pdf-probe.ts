@@ -332,6 +332,8 @@ ok("axisTicks naik monoton", axisTicks(100, 25).every((v, i, a) => i === 0 || v 
 
   /* Terbilang: nilai 279.000.000 harus jadi "dua ratus tujuh puluh sembilan juta". */
   ok("terbilang benar", ribu(279_000_000).startsWith("dua ratus tujuh puluh sembilan juta"), ribu(279_000_000));
+  // Dulu salah: 12 = "dua belas belas", 2.000-9.999 = "seribu".
+  ok("terbilang ribuan & belasan", ribu(5_012_112) === "lima juta dua belas ribu seratus dua belas rupiah" && ribu(7_250) === "tujuh ribu dua ratus lima puluh rupiah" && ribu(1_015) === "seribu lima belas rupiah", ribu(5_012_112));
   ok("terbilang nol", ribu(0) === "nol rupiah", ribu(0));
   ok("terbilang miliar", ribu(1_500_000_000).startsWith("satu miliar"), ribu(1_500_000_000));
 }
@@ -410,7 +412,7 @@ const MODELS: Record<string, unknown> = {
       desc: `Pekerjaan_${i + 1}`,
       qty: String(i + 1),
       unit: i % 2 === 0 ? "m²" : "jam",
-      price: String(1_250_000 + i * 375_000),
+      amount: 1_250_000 + i * 375_000,
       hours: i % 2 === 0 ? "" : String(8 + i),
       kategori: i % 2 === 0 ? "Material" : "Jasa",
     })),
@@ -431,6 +433,8 @@ const MODELS: Record<string, unknown> = {
     paidAt: "",
     paidRef: "",
     signer: "Direktur Contoh",
+    signerTitle: "Manajer Utama",
+    bank: { bank: "BANK CONTOH", no: "000-111-222", name: "PT CONTOH" },
     locale: "id",
   },
   invoiceTanpaLines: {

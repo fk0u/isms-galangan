@@ -43,6 +43,59 @@ export function plateCutKg(conv: UnitConversion, lengthMm: number, widthMm: numb
   return round3(((lengthMm * widthMm) / (L * W)) * kg);
 }
 
+export interface CutPiece { lengthMm: number; widthMm?: number; pcs: number }
+/** Ukuran lembar/batang utuh, dipakai bila barang belum punya konversi. */
+export interface SheetSize { lengthMm: number; widthMm?: number; thicknessMm?: number; weightKg?: number }
+export interface CutTotals { baseQty: number; pcs: number; areaM2: number; lengthM: number; weightKg: number }
+
+/** Total potongan: jumlah, dimensi (m² untuk plat, m untuk batang), dan berat.
+ *  Setiap potongan harus muat di satu lembar/batang; null = ukuran tidak valid. */
+export function cutTotals(conv: UnitConversion, cuts: CutPiece[]): CutTotals | null {
+  const L = Number(conv.dims?.lengthMm ?? 0);
+  const W = Number(conv.dims?.widthMm ?? 0);
+  const plat = L > 0 && W > 0;
+  const batang = !plat && conv.baseUnit === "meter" && conv.perUnit > 0;
+  if (cuts.length === 0 || (!plat && !batang)) return null;
+  const maxL = plat ? L : conv.perUnit * 1000;
+  const kg = plat ? Number(conv.dims?.weightKg ?? conv.perUnit) : Number(conv.dims?.weightKg ?? 0);
+  let pcs = 0;
+  let mm = 0; // mm² untuk plat, mm untuk batang
+  for (const c of cuts) {
+    const w = Number(c.widthMm ?? 0);
+    if (!(c.lengthMm > 0) || !(c.pcs > 0) || !Number.isInteger(c.pcs) || c.lengthMm > maxL) return null;
+    if (plat && (!(w > 0) || w > W)) return null;
+    pcs += c.pcs;
+    mm += c.pcs * c.lengthMm * (plat ? w : 1);
+  }
+  const weightKg = kg > 0 ? round3((mm / (plat ? L * W : maxL)) * kg) : 0;
+  const lengthM = plat ? 0 : round3(mm / 1000);
+  return { baseQty: plat ? weightKg : lengthM, pcs, areaM2: plat ? round3(mm / 1e6) : 0, lengthM, weightKg };
+}
+
+/** Konversi dari ukuran lembar/batang yang diketik gudang. Berat plat boleh
+ *  kosong bila tebalnya ada: dihitung dari massa jenis baja 7.850 kg/m³. */
+export function conversionFromSheet(s: SheetSize): UnitConversion | null {
+  if (!(s.lengthMm > 0)) return null;
+  if (Number(s.widthMm) > 0) {
+    const w = Number(s.widthMm);
+    const kg = Number(s.weightKg) > 0 ? Number(s.weightKg) : Math.round(s.lengthMm * w * Number(s.thicknessMm ?? 0) * 7.85e-6 * 100) / 100;
+    if (!(kg > 0)) return null;
+    return { baseUnit: "kg", perUnit: kg, dims: { lengthMm: s.lengthMm, widthMm: w, ...(Number(s.thicknessMm) > 0 ? { thicknessMm: Number(s.thicknessMm) } : {}), weightKg: kg } };
+  }
+  return { baseUnit: "meter", perUnit: s.lengthMm / 1000, dims: { lengthMm: s.lengthMm, ...(Number(s.weightKg) > 0 ? { weightKg: Number(s.weightKg) } : {}) } };
+}
+
+/** Tebak ukuran lembar dari nama katalog: "Plat 8mmx5'x20'" = 8 mm, 5 x 20 kaki.
+ *  Hanya isian awal; gudang tetap bisa mengubahnya sebelum menyimpan. */
+export function sheetFromName(name: unknown): SheetSize | null {
+  const m = /(\d+(?:[.,]\d+)?)\s*mm\s*x\s*(\d+(?:[.,]\d+)?)\s*'?\s*x\s*(\d+(?:[.,]\d+)?)/i.exec(String(name ?? ""));
+  if (!m || !/pl?at|pelat|plate/i.test(String(name ?? ""))) return null;
+  const [t, a, b] = m.slice(1, 4).map((x) => Number(x.replace(",", ".")));
+  // Angka kecil = kaki (5' x 20'); angka besar sudah milimeter.
+  const mm = (n: number) => (n < 100 ? Math.round(n * 304.8) : n);
+  return { thicknessMm: t, widthMm: Math.min(mm(a), mm(b)), lengthMm: Math.max(mm(a), mm(b)) };
+}
+
 /** "3 drum (550 L)": kemasan utuh + kemasan terbuka, total satuan dasar. */
 export function formatStockWithBase(s: StockState, unit: string, conv: UnitConversion | null): string {
   const fmt = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 2 });

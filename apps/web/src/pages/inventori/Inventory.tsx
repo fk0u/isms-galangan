@@ -2394,12 +2394,12 @@ if (k === "mattype") return matTypeOf(i);
       {modAlert.active && <AlertBannerView items={modAlert.items} onPick={pickNotif} dismiss={modAlert.dismiss} />}
 
       <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard label={S.kpiItems} value={String(inventory.length)} icon={<Package className="h-5 w-5" />} chip="navy" spark={itemTrend} hint={S.kpiItemsHint} />
+        <KpiCard onClick={() => { setTab("Katalog"); setWarnF("Semua"); }} label={S.kpiItems} value={String(inventory.length)} icon={<Package className="h-5 w-5" />} chip="navy" spark={itemTrend} hint={S.kpiItemsHint} />
         {/* Angka di bawah memakai klasifikasi per kategori, bukan `stock <= minStock`.
             `hint` menyebut jumlah item KRITIS supaya manajer tahu mana yang
             harus/PR hari ini, bukan cuma total yang "menipis". */}
         <KpiCard
-          label={S.kpiLow}
+          onClick={() => { setTab("Katalog"); setWarnF(warnByLevel.critical > 0 ? "critical" : "low"); }} label={S.kpiLow}
           value={String(lowStock.length)}
           delta={S.kpiLowDelta}
           deltaDirection="down"
@@ -2415,7 +2415,7 @@ if (k === "mattype") return matTypeOf(i);
           }
         />
         <KpiCard
-          label={locale === "en" ? "Overstock items" : "Item Berlebih"}
+          onClick={() => { setTab("Katalog"); setWarnF("overstock"); }} label={locale === "en" ? "Overstock items" : "Item Berlebih"}
           value={String(overStock.length)}
           icon={<Warehouse className="h-5 w-5" />}
           chip="blue"
@@ -2423,8 +2423,8 @@ if (k === "mattype") return matTypeOf(i);
             ? "Stock far above min. Ties up working capital."
             : "Stok jauh di atas minimum. Mengikat modal kerja."}
         />
-        <KpiCard label={S.kpiValue} value={fmtMiliar(totalValue)} hint={S.kpiValueHint} icon={<Package className="h-5 w-5" />} chip="teal" spark={stockValueTrend} />
-        <KpiCard label={S.whLbl} value={S.whCount.replace("{n}", String(warehouses.length))} hint={warehouses.slice(0, 3).join(", ")} chip="violet" spark={warehouseTrend} />
+        <KpiCard onClick={() => { setTab("Katalog"); setWarnF("Semua"); }} label={S.kpiValue} value={fmtMiliar(totalValue)} hint={S.kpiValueHint} icon={<Package className="h-5 w-5" />} chip="teal" spark={stockValueTrend} />
+        <KpiCard onClick={() => setTab("Stok per Gudang")} label={S.whLbl} value={S.whCount.replace("{n}", String(warehouses.length))} hint={warehouses.slice(0, 3).join(", ")} chip="violet" spark={warehouseTrend} />
       </div>
 
       <div className="card">

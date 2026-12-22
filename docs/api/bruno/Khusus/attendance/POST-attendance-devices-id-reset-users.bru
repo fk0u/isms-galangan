@@ -1,0 +1,19 @@
+meta {
+  name: POST attendance devices id reset-users
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/attendance/devices/:id/reset-users
+  body: json
+  auth: inherit
+}
+
+params:path {
+  id: {{id}}
+}
+
+body:json {
+  {}
+}

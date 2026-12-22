@@ -20,6 +20,11 @@ export interface PoInput {
   vendorAddress?: string;
   vendorNPWP?: string;
   projectName?: string;
+  vessel?: string;
+  requester?: string;
+  /** Yang mengambil barang, termasuk nomor HP bila ada. */
+  pickupBy?: string;
+  detail?: string;
   items: Array<{
     description: string;
     qty: number;
@@ -40,6 +45,17 @@ export interface PoInput {
   locale?: Locale;
   /** Jenis PO: "Besar" (komersial lengkap) atau "Kecil" (bon/slip operasional lapangan). */
   poType?: string;
+}
+
+/* Kapal, peminta, pengambil, dan detail dicetak di kedua jenis PO; yang kosong dilewati. */
+function purposePairs(input: PoInput, locale: Locale): Array<{ label: string; value: string }> {
+  const raw: Array<[string, string | undefined]> = [
+    [L(locale, "Untuk Kapal", "For Vessel"), input.vessel],
+    [L(locale, "Diminta oleh", "Requested by"), input.requester],
+    [L(locale, "Diambil oleh", "Picked up by"), input.pickupBy],
+    [L(locale, "Detail", "Details"), input.detail],
+  ];
+  return raw.flatMap(([label, v]) => (v && v.trim() !== "" && v.trim() !== "-" ? [{ label, value: v.trim() }] : []));
 }
 
 export function po(input: PoInput, opts: DocOptions = {}): Document {
@@ -74,6 +90,7 @@ export function po(input: PoInput, opts: DocOptions = {}): Document {
           { label: L(locale, "NAMA TOKO", "STORE / VENDOR"), value: input.vendorName + (input.vendorAddress && input.vendorAddress !== "-" ? `\n${input.vendorAddress}` : ""), bold: true },
           { label: L(locale, "TANGGAL", "DATE"), value: shortDate(input.tanggal) },
           { label: L(locale, "TUJUAN", "PURPOSE"), value: input.projectName || input.notes || "-" },
+          ...purposePairs(input, locale).map((x) => ({ ...x, label: x.label.toUpperCase() })),
         ],
       }),
     );
@@ -156,6 +173,12 @@ export function po(input: PoInput, opts: DocOptions = {}): Document {
         size: 10,
       }),
     );
+  }
+
+  const purpose = purposePairs(input, locale);
+  if (purpose.length > 0) {
+    d.add(spacer(1));
+    d.add(keyValue({ labelW: 35, pairs: purpose }));
   }
 
   d.add(spacer(2));

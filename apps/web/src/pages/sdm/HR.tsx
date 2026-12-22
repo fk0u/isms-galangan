@@ -1674,10 +1674,10 @@ const finishTraining = async (t: StoreItem) => {
       {modAlert.active && <AlertBannerView items={modAlert.items} onPick={pickNotif} dismiss={modAlert.dismiss} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label={S.kpiTotal} value={String(data.employees.length)} icon={<Users className="h-5 w-5" />} chip="navy" spark={employeeTrend.map((d) => ({ name: d.month, v: d.count }))} hint={S.hintSesi} />
-        <KpiCard label={S.kpiCertExpire} value={String(expiring.length)} delta={S.deltaCert.replace("{n}", String(CERT_WINDOW))} deltaDirection="down" icon={<Award className="h-5 w-5" />} chip="rose" spark={certExpireTrend} />
-        <KpiCard label={S.kpiAktif} value={String(activeCount)} delta={S.deltaAktif.replace("{n}", String(data.employees.length))} deltaDirection="up" icon={<BadgeCheck className="h-5 w-5" />} chip="teal" spark={activeEmployeeTrend} />
-        <KpiCard label={S.kpiBersertifikat} value={`${String(certifiedPct)}%`} icon={<BadgeCheck className="h-5 w-5" />} chip="violet" hint={S.hintCert} spark={certifiedTrend} />
+        <KpiCard onClick={() => setTab("Karyawan")} label={S.kpiTotal} value={String(data.employees.length)} icon={<Users className="h-5 w-5" />} chip="navy" spark={employeeTrend.map((d) => ({ name: d.month, v: d.count }))} hint={S.hintSesi} />
+        <KpiCard onClick={() => setTab("Training")} label={S.kpiCertExpire} value={String(expiring.length)} delta={S.deltaCert.replace("{n}", String(CERT_WINDOW))} deltaDirection="down" icon={<Award className="h-5 w-5" />} chip="rose" spark={certExpireTrend} />
+        <KpiCard onClick={() => setTab("Karyawan")} label={S.kpiAktif} value={String(activeCount)} delta={S.deltaAktif.replace("{n}", String(data.employees.length))} deltaDirection="up" icon={<BadgeCheck className="h-5 w-5" />} chip="teal" spark={activeEmployeeTrend} />
+        <KpiCard onClick={() => setTab("Training")} label={S.kpiBersertifikat} value={`${String(certifiedPct)}%`} icon={<BadgeCheck className="h-5 w-5" />} chip="violet" hint={S.hintCert} spark={certifiedTrend} />
       </div>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <KpiCard label={S.kpiTurnover} value={`${turnoverPct.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`} hint={S.hintTurnover.replace("{a}", String(nonaktifCount)).replace("{b}", String(data.employees.length))} chip="rose" />

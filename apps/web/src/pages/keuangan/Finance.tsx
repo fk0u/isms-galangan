@@ -48,6 +48,9 @@ import {
 import type { SortState } from "../../components/ui";
 import { useBusy } from "../../components/ui";
 import { n_fin } from "../../i18n/n_fin";
+import { isStockOut, movementProjectId, movementValue } from "../../utils/materialUsage";
+import { n_invoice } from "../../i18n/n_invoice";
+import { bankLabel, invoiceConfigOf } from "../../utils/invoiceConfig";
 import PayrollTab from "./tabs/PayrollTab";
 import RabTab from "./tabs/RabTab";
 import ExportScopeModal, { scopeToHist, type ExportScope } from "./tabs/ExportScopeModal";
@@ -64,7 +67,7 @@ import { createdAtOf, lastTouchedAt } from "../../utils/timestamps";
 import { getSetting } from "../../utils/settings";
 import { useDraftState } from "../../utils/draft";
 import { sameName } from "../../utils/names";
-import { sbInvoiceMath, maxSeq, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT, DPP_FACTOR } from "../../utils/sb";
+import { nextInvoiceNumber, sbInvoiceMath, maxSeq, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT, DPP_FACTOR } from "../../utils/sb";
 import { exportExcel, exportExcelSheets, styledRow } from "../../utils/export";
 import { buildFinancialFormatSheets, fmtPeriodeLaporan, periodStartOf } from "../../data/financialWorkbookBuilder";
 import { durasiJam, parseJam } from "../../utils/time24";
@@ -351,7 +354,8 @@ interface InvLine {
 
 const invNext = (s: string): string[] => INV_NEXT[s] ?? [];
 const emptyProof = () => ({ date: todayISO(), method: "Transfer", ref: "" });
-const emptyLine = (): InvLine => ({ desc: "", qty: "1", unit: "pcs", price: "", rate: "", hours: "", kategori: "Jasa" });
+// QTY & satuan tidak lagi diisi (revisi klien 22 Des): qty tetap 1, nilai = harga.
+const emptyLine = (): InvLine => ({ desc: "", qty: "1", unit: "", price: "", rate: "", hours: "", kategori: "Jasa" });
 /* num(): parse angka dari input. Handle string berformat "1.000.000"
      (hasil MoneyInput) dan number mentah. */
   const num = (v: unknown): number => {
@@ -873,6 +877,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
   const openProof = (url: string): Promise<void> => openFileUrl(url);
   const { locale } = useT();
   const S = n_fin[locale];
+  const I = n_invoice[locale];
   const modAlert = useModuleAlert("keuangan");
   const flash = useNotifFlash();
   const pdfDoc = usePdfDoc();
@@ -892,6 +897,8 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
   }, [finUser?.modules?.finTabs]);
   const [tab, setTabRaw] = useState(() => finTabs[0] ?? "Akun");
   const setTab = (t: string) => { if (finTabs.includes(t)) setTabRaw(t); };
+  /* Kartu hanya jadi tombol bila perannya memang boleh membuka tab tujuannya. */
+  const openTab = (t: string) => (finTabs.includes(t) ? () => setTab(t) : undefined);
   useEffect(() => { if (!finTabs.includes(tab)) setTabRaw(finTabs[0] ?? "Akun"); }, [finTabs, tab]);
   useModuleSync(financeCollectionsForTab(tab), [tab]);
   // WBS tidak diperlukan untuk merender Project P&L; ambil exact hanya ketika
@@ -971,7 +978,12 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     skdt: false, // INV PAKAI SKDT: tanpa PPN (cth BG MHKL 35)
     dpApplied: "", // amortisasi uang muka (cth V2 potong DP-1 Rp 1.098M)
     dpRef: "", // referensi DP wajib bila dpApplied > 0 (cth INV/UM-SMD-2026-001)
+    noInv: "", // kosong = nomor otomatis berikutnya
+    date: todayISO(),
+    attn: "",
+    bankIdx: "0", // urutan di setting INVOICE_CONFIG; 0 = rekening utama
   });
+  const invCfg = useMemo(() => invoiceConfigOf(data.settings), [data.settings]);
   const [invLines, setInvLines] = useDraftState<InvLine[]>("isms.draft.finance.invLines", [emptyLine()]);
   const [payTarget, setPayTarget] = useState<StoreItem | null>(null);
   const [apTarget, setApTarget] = useState<StoreItem | null>(null);
@@ -1312,7 +1324,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
 
   // Piutang: ubah invoice yang belum lunas.
   const [invEdit, setInvEdit] = useState<StoreItem | null>(null);
-  const [invEditForm, setInvEditForm] = useState({ client: "", kodePembantu: "", due: "", paymentTerm: "", milestoneRef: "", nsfp: "", noFaktur: "" });
+  const [invEditForm, setInvEditForm] = useState({ client: "", kodePembantu: "", due: "", paymentTerm: "", milestoneRef: "", nsfp: "", noFaktur: "", noInv: "", date: "", attn: "", bankIdx: "" });
   /* Hapus invoice (belum ada di modul ini sama sekali). */
   const [delInvoice, setDelInvoice] = useState<StoreItem | null>(null);
 
@@ -1707,6 +1719,11 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     return `${head}${String(max + 1).padStart(3, "0")}`;
   }, [invForm.billingType, data.invoices, today]);
 
+  // Nomor resmi yang tercetak di kertas; ID sistem (invPreview) hanya kunci baris.
+  const noInvAuto = useMemo(() => nextInvoiceNumber(data.invoices ?? [], invForm.date || today), [data.invoices, invForm.date, today]);
+  const noInvTaken = (no: string, selfId = ""): boolean =>
+    (data.invoices ?? []).some((i) => String(i.id) !== selfId && String(i.noInv ?? "").trim().toUpperCase() === no.trim().toUpperCase());
+
   // 2. Jadwal bayar: payable + invoice jatuh tempo <= 30 hari, sort due
   const schedItems = useMemo(() => {
     const cutoff = Date.parse(today) + 30 * 86400000;
@@ -1803,20 +1820,17 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
   }, [profitPid, data.invoices, data.payables, data.termins, data.payroll, poProject, woProject]);
 
   // 6. CBS auto-collect
-  const inventoryByName = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const inv of data.inventory ?? []) m[String(inv.name ?? "")] = num(inv.cost);
-    return m;
-  }, [data.inventory]);
+  const inventoryByName = useMemo(() => new Map((data.inventory ?? []).map((i) => [String(i.name ?? ""), i])), [data.inventory]);
+  const inventoryById = useMemo(() => new Map((data.inventory ?? []).map((i) => [String(i.id), i])), [data.inventory]);
 
   const cbs = useMemo(() => {
     if (!profitPid) return null;
     let material = 0;
     for (const mv of data.movements ?? []) {
-      if (String(mv.by ?? "") !== profitPid) continue;
-      if (String(mv.type ?? "") !== "Pengeluaran") continue;
-      const cost = inventoryByName[String(mv.item ?? "")] ?? 0;
-      material += num(mv.qty) * cost;
+      /* Dulu hanya mencocokkan kolom `by`, sehingga barang keluar lewat WBS,
+         permintaan proyek, dan gudang (tautannya di `ref`) tidak ikut terhitung. */
+      if (!isStockOut(mv) || movementProjectId(mv) !== profitPid) continue;
+      material += movementValue(mv, inventoryById.get(String(mv.itemId ?? "")) ?? inventoryByName.get(String(mv.item ?? "")));
     }
     const labor = profitCalc?.costPayroll ?? 0;
     let subcon = 0;
@@ -1856,7 +1870,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     const budget = num(proj?.budget);
     return { material, labor, subcon, equipment, ohPct, overhead, subtotal, total, budget, vsBudget: budget - total };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profitPid, data.movements, data.termins, data.bookings, inventoryByName, profitCalc, projectById, overheadPct]);
+  }, [profitPid, data.movements, data.termins, data.bookings, inventoryByName, inventoryById, profitCalc, projectById, overheadPct]);
 
   // 7. Neraca + P&L bulanan derivasi jurnal
   const journals = useMemo(() => {
@@ -2018,8 +2032,8 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
   // Kosong bila belum ada pelunasan - grafik menampilkan empty state, bukan kurva dummy.
   const flowMonthly = plMonthly.map((p) => ({
     month: p.period.slice(5),
-    masuk: Math.round(((p.revenue || 0) / 1000000000) * 10) / 10,
-    keluar: Math.round((((p.costProj || 0) + (p.salary || 0)) / 1000000000) * 10) / 10,
+    masuk: (p.revenue || 0) / 1000000000,
+    keluar: ((p.costProj || 0) + (p.salary || 0)) / 1000000000,
   }));
   const labaSpark =
     plMonthly.length > 0
@@ -2071,7 +2085,10 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     const proj = projectById[invForm.project];
     if (!proj) { toast(S.pickProjectFirst, "info"); return; }
     if (!invForm.due) { toast(S.dueRequired, "info"); return; }
+    if (!invForm.date) { toast(I.dateReq, "info"); return; }
     if (!invForm.paymentTerm.trim()) { toast(S.termLabelRequired, "info"); return; }
+    const noInv = invForm.noInv.trim() || noInvAuto;
+    if (noInvTaken(noInv)) { toast(I.noInvUsed.replace("{a}", noInv), "info"); return; }
     // Notulen 26 Okt: invoice tidak perlu referensi
     const validLines = invLines.filter((l) => l.desc.trim() && lineAmount(l, isTMForm) > 0);
     if (validLines.length === 0) { toast(S.minOneLine, "info"); return; }
@@ -2138,7 +2155,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     const storedLines = validLines.map((l) => ({
       desc: l.desc.trim(),
       qty: num(l.qty),
-      unit: l.unit || "pcs",
+      unit: l.unit,
       price: num(l.price),
       rate: num(l.rate),
       hours: num(l.hours),
@@ -2154,6 +2171,12 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     try {
     const created = await add("invoices", {
       id: invId,
+      noInv,
+      date: invForm.date,
+      attn: invForm.attn.trim(),
+      /* Disalin, bukan dirujuk: rekening di invoice yang sudah dikirim tidak
+         boleh berubah saat daftar rekening di Pengaturan diubah. */
+      ...(invCfg.banks[Number(invForm.bankIdx)] ? { bank: invCfg.banks[Number(invForm.bankIdx)] } : {}),
       client: proj.client,
       kodePembantu: invForm.kodePembantu.trim() || proj.client,
       project: proj.id,
@@ -2191,9 +2214,9 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
       await update("projects", proj.id, { hasAdvance: true });
       log("menandai uang muka proyek", proj.id, "Keuangan");
     }
-    toast(S.invCreated.replace("{a}", created.id));
+    toast(S.invCreated.replace("{a}", String(created.noInv ?? created.id)));
     setShowInv(false);
-    setInvForm({ project: "", billingType: "DP 1", milestoneRef: "", serviceRef: "", clientPO: "", retentionPct: "0", due: "", paymentTerm: "Termin 1", nsfp: "", noFaktur: "", kodePembantu: "", skdt: false, dpApplied: "", dpRef: "" });
+    setInvForm({ project: "", billingType: "DP 1", milestoneRef: "", serviceRef: "", clientPO: "", retentionPct: "0", due: "", paymentTerm: "Termin 1", nsfp: "", noFaktur: "", kodePembantu: "", skdt: false, dpApplied: "", dpRef: "", noInv: "", date: todayISO(), attn: "", bankIdx: "0" });
     setInvLines([emptyLine()]);
     } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
   };
@@ -2416,13 +2439,23 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
   };
 
+  const invEditExtra = (inv: StoreItem) => ({
+    noInv: String(inv.noInv ?? ""), date: String(inv.date ?? ""), attn: String(inv.attn ?? ""),
+    bankIdx: String(Math.max(-1, invCfg.banks.findIndex((b) => b.no === (inv.bank as { no?: string } | undefined)?.no))).replace("-1", ""),
+  });
   // --- Piutang: ubah invoice belum lunas ---
   const saveInvEdit = async () => {
     if (!invEdit) return;
     if (!invEditForm.client.trim()) { toast(S.customerRequired, "info"); return; }
     if (!invEditForm.due) { toast(S.dueRequired, "info"); return; }
+    const noInv = invEditForm.noInv.trim();
+    if (noInv && noInvTaken(noInv, String(invEdit.id))) { toast(I.noInvUsed.replace("{a}", noInv), "info"); return; }
+    const bank = invEditForm.bankIdx === "" ? undefined : invCfg.banks[Number(invEditForm.bankIdx)];
     try {
     await update("invoices", invEdit.id, {
+      noInv, attn: invEditForm.attn.trim(),
+      ...(invEditForm.date ? { date: invEditForm.date } : {}),
+      ...(bank ? { bank } : {}),
       client: invEditForm.client.trim(),
       kodePembantu: invEditForm.kodePembantu.trim() || invEditForm.client.trim(),
       due: invEditForm.due, paymentTerm: invEditForm.paymentTerm,
@@ -3204,9 +3237,10 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
       {modAlert.active && <AlertBannerView items={modAlert.items} onPick={pickNotif} dismiss={modAlert.dismiss} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label={S.kpiAR} value={fmtMiliar(arTotal)} delta={S.lateDelta.replace("{n}", String(lateCount))} deltaDirection="down" icon={<Wallet className="h-5 w-5" />} chip="rose" spark={arSpark} />
-        <KpiCard label={S.kpiAP} value={fmtMiliar(apTotal)} hint={S.kpiAPHin} icon={<Wallet className="h-5 w-5" />} chip="navy" spark={apSpark} />
+        <KpiCard onClick={openTab("Piutang (AR)")} label={S.kpiAR} value={fmtMiliar(arTotal)} delta={S.lateDelta.replace("{n}", String(lateCount))} deltaDirection="down" icon={<Wallet className="h-5 w-5" />} chip="rose" spark={arSpark} />
+        <KpiCard onClick={openTab("Hutang (AP)")} label={S.kpiAP} value={fmtMiliar(apTotal)} hint={S.kpiAPHin} icon={<Wallet className="h-5 w-5" />} chip="navy" spark={apSpark} />
         <KpiCard
+          onClick={openTab("Kas & Bank")}
           label={S.kasTitle}
           value={fmtMiliar(kasAkhir)}
           delta={(kasDelta >= 0 ? "+" : "") + S.kasDelta.replace("{a}", String(kasDelta))}
@@ -3214,6 +3248,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
           icon={<ArrowDownToLine className="h-5 w-5" />} chip="teal" spark={kasSpark}
         />
         <KpiCard
+          onClick={openTab("Laba Rugi")}
           label={plMonthly.length ? S.kpiLabaRun : S.kpiLabaNet}
           value={fmtMiliar(labaLast)}
           delta={(labaDelta >= 0 ? "+" : "") + S.labaDelta.replace("{a}", String(labaDelta))}
@@ -3419,7 +3454,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                                         setInvEditForm({
                                           client: String(inv.client ?? ""), kodePembantu: String(inv.kodePembantu ?? inv.client ?? ""),
                                           due: String(inv.due ?? ""), paymentTerm: String(inv.paymentTerm ?? ""),
-                                          milestoneRef: String(inv.milestoneRef ?? ""), nsfp: String(inv.nsfp ?? ""), noFaktur: String(inv.noFaktur ?? ""),
+                                          milestoneRef: String(inv.milestoneRef ?? ""), nsfp: String(inv.nsfp ?? ""), noFaktur: String(inv.noFaktur ?? ""), ...invEditExtra(inv),
                                         });
                                       }}
                                     >{S.editBtn}</button>
@@ -3618,7 +3653,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                       <CartesianGrid strokeDasharray="3 3" stroke="#EBEBEB" vertical={false} />
                       <XAxis dataKey="month" stroke="#8F8F8F" axisLine={false} tickLine={false} />
                       <YAxis stroke="#8F8F8F" axisLine={false} tickLine={false} />
-                      <Tooltip content={<ChartTooltip formatter={(v) => `Rp ${v} M`} />} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => fmtRupiah(Number(v) * 1e9)} />} />
                       <Area type="monotone" dataKey="masuk" name={S.chartIn} stroke="#262626" strokeWidth={2.5} fill="url(#cp)" />
                       <Area type="monotone" dataKey="keluar" name={S.chartOut} stroke="#E61919" strokeWidth={2} fill="transparent" />
                     </AreaChart>
@@ -3910,7 +3945,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                         <CartesianGrid strokeDasharray="3 3" stroke="#EBEBEB" />
                         <XAxis dataKey="month" stroke="#8F8F8F" axisLine={false} tickLine={false} />
                         <YAxis stroke="#8F8F8F" axisLine={false} tickLine={false} />
-                        <Tooltip content={<ChartTooltip formatter={(v) => `Rp ${v} M`} />} />
+                        <Tooltip content={<ChartTooltip formatter={(v) => fmtRupiah(Number(v) * 1e9)} />} />
                         <Area type="monotone" dataKey="masuk" name={S.chartIssued} stroke="#0A0A0A" strokeWidth={2.5} fill="#FF8A8A" fillOpacity={0.3} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -4023,7 +4058,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                                     paymentTerm: String(inv.paymentTerm ?? ""),
                                     milestoneRef: String(inv.milestoneRef ?? ""),
                                     nsfp: String(inv.nsfp ?? ""),
-                                    noFaktur: String(inv.noFaktur ?? ""),
+                                    noFaktur: String(inv.noFaktur ?? ""), ...invEditExtra(inv),
                                   });
                                 }}
                               />
@@ -5240,7 +5275,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
       <Modal open={showInv} onClose={() => setShowInv(false)} title={S.createInvoice} subtitle={S.newInvoiceSub} wide
         footer={<><button className="btn-secondary" onClick={() => setShowInv(false)}>{S.cancelBtn}</button><AsyncButton className="btn-primary" onAction={saveInvoice}>{S.publishDraft}</AsyncButton></>}>
         <div className="space-y-3">
-          <p className="rounded-lg bg-surface px-3 py-2 text-xs text-steel-600">{S.previewNo} <strong className="font-mono text-navy-900">{invPreview}</strong> {S.previewType.replace("{a}", invForm.billingType)}{invTotal > approveThreshold ? <span className="ml-2"><Badge tone="amber">{S.needDirectorApprove}</Badge></span> : ""}</p>
+          <p className="rounded-lg bg-surface px-3 py-2 text-xs text-steel-600">{S.previewNo} <strong className="font-mono text-navy-900">{invForm.noInv.trim() || noInvAuto}</strong> <span className="font-mono text-steel-400">({invPreview})</span> {S.previewType.replace("{a}", invForm.billingType)}{invTotal > approveThreshold ? <span className="ml-2"><Badge tone="amber">{S.needDirectorApprove}</Badge></span> : ""}</p>
           <FormGrid>
             <Field label={S.colProyek} required>
               {/* Bisa diketik: nama kapal ATAU kode proyek. Nama proyek bisa sama
@@ -5261,6 +5296,21 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
           </FormGrid>
           {/* #277: field Milestone ref dihapus dari form buat invoice (notulen 23 Okt). */}
           <FormGrid>
+            <Field label={I.noInv} hint={I.noInvHint}>
+              <input className="input font-mono" maxLength={60} value={invForm.noInv} onChange={(e) => setInv("noInv", e.target.value)} placeholder={noInvAuto} />
+            </Field>
+            <Field label={I.date} required>
+              <input type="date" required className="input" value={invForm.date} onChange={(e) => setInv("date", e.target.value)} />
+            </Field>
+            <Field label={I.bank} hint={invCfg.banks.length === 0 ? I.bankNone : undefined}>
+              <Select className="input" value={invForm.bankIdx} disabled={invCfg.banks.length === 0} onChange={(e) => setInv("bankIdx", e.target.value)}>
+                {invCfg.banks.length === 0 && <option value="0">-</option>}
+                {invCfg.banks.map((b, i) => <option key={i} value={String(i)}>{bankLabel(b)}</option>)}
+              </Select>
+            </Field>
+            <Field label={I.attn}>
+              <input className="input" maxLength={80} value={invForm.attn} onChange={(e) => setInv("attn", e.target.value)} />
+            </Field>
             <Field label={S.dueLabel} required>
               <input type="date" required className="input" value={invForm.due} onChange={(e) => setInv("due", e.target.value)} />
             </Field>
@@ -5317,11 +5367,11 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
             <div className="space-y-2">
               {invLines.map((l, idx) => (
                 <div key={idx} className="grid grid-cols-12 items-end gap-2 rounded-xl bg-surface p-2">
-                  <div className="col-span-6 sm:col-span-3">
+                  <div className={isTMForm ? "col-span-6 sm:col-span-3" : "col-span-12 sm:col-span-5"}>
                     <Field label={S.fDesc}><input className="input" value={l.desc} onChange={(e) => setLine(idx, "desc", e.target.value)} placeholder={S.descPh} /></Field>
                   </div>
                   {!isTMForm && (
-                    <div className="col-span-6 sm:col-span-2">
+                    <div className="col-span-5 sm:col-span-2">
                       <Field label={S.fKategori}>
                         <Select className="input" value={l.kategori || "Jasa"} onChange={(e) => setLine(idx, "kategori", e.target.value)}>
                           <option>Jasa</option>
@@ -5341,9 +5391,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                     </>
                   ) : (
                     <>
-                      <div className="col-span-3 sm:col-span-2"><Field label={S.fQty}><NumInput min={0} className="input" value={l.qty} onChange={(e) => setLine(idx, "qty", e.target.value)} /></Field></div>
-                      <div className="col-span-3 sm:col-span-2"><Field label={S.fUnit}><input className="input" value={l.unit} onChange={(e) => setLine(idx, "unit", e.target.value)} /></Field></div>
-                      <div className="col-span-4 sm:col-span-3"><Field label={S.fPrice}><MoneyInput className="input" value={l.price} onChange={(v) => setLine(idx, "price", v)} /></Field></div>
+                      <div className="col-span-5 sm:col-span-4"><Field label={S.fPrice}><MoneyInput className="input" value={l.price} onChange={(v) => setLine(idx, "price", v)} /></Field></div>
                       <div className="col-span-2 sm:col-span-1">
                         <button className="text-rose-600" aria-label={S.delRow} onClick={() => setInvLines((ls) => ls.filter((_, i) => i !== idx))}><Trash2 className="h-4 w-4" /></button>
                       </div>
@@ -6021,6 +6069,15 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
             <Field label={S.fKodePembantu}><input className="input font-mono" value={invEditForm.kodePembantu} onChange={(e) => setInvEditForm({ ...invEditForm, kodePembantu: e.target.value })} /></Field>
             <Field label={S.dueLabel} required><input type="date" required className="input" value={invEditForm.due} onChange={(e) => setInvEditForm({ ...invEditForm, due: e.target.value })} /></Field>
             <Field label={S.fTermin}><input className="input" value={invEditForm.paymentTerm} onChange={(e) => setInvEditForm({ ...invEditForm, paymentTerm: e.target.value })} /></Field>
+            <Field label={I.noInv}><input className="input font-mono" maxLength={60} value={invEditForm.noInv} placeholder={nextInvoiceNumber(data.invoices ?? [], invEditForm.date || today)} onChange={(e) => setInvEditForm({ ...invEditForm, noInv: e.target.value })} /></Field>
+            <Field label={I.date}><input type="date" className="input" value={invEditForm.date} onChange={(e) => setInvEditForm({ ...invEditForm, date: e.target.value })} /></Field>
+            <Field label={I.bank} hint={invCfg.banks.length === 0 ? I.bankNone : undefined}>
+              <Select className="input" value={invEditForm.bankIdx} disabled={invCfg.banks.length === 0} onChange={(e) => setInvEditForm({ ...invEditForm, bankIdx: e.target.value })}>
+                <option value="">{I.bankPick}</option>
+                {invCfg.banks.map((b, i) => <option key={i} value={String(i)}>{bankLabel(b)}</option>)}
+              </Select>
+            </Field>
+            <Field label={I.attn}><input className="input" maxLength={80} value={invEditForm.attn} onChange={(e) => setInvEditForm({ ...invEditForm, attn: e.target.value })} /></Field>
             <Field label={S.noFakturShort}><input className="input font-mono" value={invEditForm.noFaktur} onChange={(e) => setInvEditForm({ ...invEditForm, noFaktur: e.target.value })} /></Field>
           </FormGrid>
         </div>
@@ -6184,20 +6241,18 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-steel-500">{S.detLines.replace("{n}", String(lines.length))}</p>
                 <div className="overflow-x-auto">
                   <table className="w-full">
-                    <thead className="bg-surface sticky top-0 z-10"><tr><th className="th">{S.colUraian}</th><th className="th">{S.detQty}</th><th className="th">{S.detPrice}</th><th className="th">{S.detAmount}</th></tr></thead>
+                    <thead className="bg-surface sticky top-0 z-10"><tr><th className="th">{S.colUraian}</th><th className="th">{S.detAmount}</th></tr></thead>
                     <tbody className="divide-y divide-steel-100">
                       {lines.map((l: unknown, i: number) => {
                         const r = l as Record<string, unknown>;
                         return (
                           <tr key={i}>
                             <td className="td font-medium text-navy-900">{String(r.desc ?? "-")}</td>
-                            <td className="td text-steel-600">{String(r.qty ?? r.hours ?? "-")} {String(r.unit ?? "")}</td>
-                            <td className="td text-steel-600">{fmtRupiah(num(r.price ?? r.rate))}</td>
                             <td className="td font-semibold">{fmtRupiah(num(r.amount ?? num(r.qty) * num(r.price)))}</td>
                           </tr>
                         );
                       })}
-                      {lines.length === 0 && <tr><td colSpan={4} className="td text-center text-steel-400">-</td></tr>}
+                      {lines.length === 0 && <tr><td colSpan={2} className="td text-center text-steel-400">-</td></tr>}
                     </tbody>
                   </table>
                 </div>

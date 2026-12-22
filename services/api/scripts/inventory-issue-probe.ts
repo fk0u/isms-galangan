@@ -21,6 +21,8 @@ async function main(): Promise<void> {
   const now = new Date().toISOString();
   await exec("INSERT INTO inventory (id, branch, data, updated_at) VALUES (?, ?, ?, ?)", [drum, "Samarinda", JSON.stringify({ name: "Probe Cat", unit: "drum", stock: 3, conversion: { baseUnit: "liter", perUnit: 200 } }), now]);
   await exec("INSERT INTO inventory (id, branch, data, updated_at) VALUES (?, ?, ?, ?)", [plat, "Samarinda", JSON.stringify({ name: "Probe Plat", unit: "lembar", stock: 2, conversion: { baseUnit: "kg", perUnit: 848, dims: { lengthMm: 6000, widthMm: 1500, thicknessMm: 12, weightKg: 848 } } }), now]);
+  const polos = `STK-POLOS${tag}`;
+  await exec("INSERT INTO inventory (id, branch, data, updated_at) VALUES (?, ?, ?, ?)", [polos, "Samarinda", JSON.stringify({ name: "Probe Plat 8mm", unit: "LBR", stock: 2 }), now]);
   const issue = (id: string, body: Record<string, unknown>) => app.inject({ method: "POST", url: `/api/inventory/${id}/issue`, headers: { authorization: `Bearer ${tok}` }, payload: body });
   const stateOf = async (id: string) => JSON.parse((await q<{ data: string }>("SELECT data FROM inventory WHERE id = ?", [id]))[0].data) as { stock: number; openBase?: number };
   try {
@@ -32,14 +34,27 @@ async function main(): Promise<void> {
     const c = await issue(plat, { cut: { lengthMm: 1500, widthMm: 750 }, note: "Potongan bracket" });
     const s2 = await stateOf(plat);
     assert("potongan 1500×750 = 106 kg, buka 1 lembar", c.statusCode === 200 && (c.json().data as { baseQty: number }).baseQty === 106 && s2.stock === 1 && s2.openBase === 742, c.body);
+    // Revisi klien 22 Des: beberapa potongan sekaligus, total berat DAN dimensi, tersambung ke kapal.
+    const m = await issue(plat, { cuts: [{ lengthMm: 1000, widthMm: 500, pcs: 3 }, { lengthMm: 1500, widthMm: 1000, pcs: 1 }], note: "Kapal", vessel: "TB CONTOH 01", recipient: "Penerima Contoh" });
+    const md = m.json().data as { baseQty: number; movementId: string; totals: { pcs: number; areaM2: number; weightKg: number } };
+    const mv = JSON.parse((await q<{ data: string }>("SELECT data FROM movements WHERE id = ?", [md.movementId]))[0].data) as { vessel?: string; pic?: string; cuts?: unknown[] };
+    assert("4 potongan = 3 m², 282,667 kg", m.statusCode === 200 && md.totals.pcs === 4 && md.totals.areaM2 === 3 && md.baseQty === 282.667, m.body);
+    assert("pergerakan menyimpan kapal, penerima, dan rincian potongan", mv.vessel === "TB CONTOH 01" && mv.pic === "Penerima Contoh" && mv.cuts?.length === 2, JSON.stringify(mv));
+    const n0 = await issue(polos, { cuts: [{ lengthMm: 1524, widthMm: 1524, pcs: 1 }], note: "x" });
+    assert("barang tanpa ukuran lembar → 422", n0.statusCode === 422, n0.body);
+    const n1 = await issue(polos, { cuts: [{ lengthMm: 1524, widthMm: 1524, pcs: 1 }], sheet: { lengthMm: 6096, widthMm: 1524, thicknessMm: 8 }, note: "x" });
+    const s3 = await stateOf(polos) as { stock: number; conversion?: { perUnit: number } };
+    assert("ukuran lembar tersimpan ke barang, berat dari tebal", n1.statusCode === 200 && s3.stock === 1 && s3.conversion?.perUnit === 583.43, n1.body + JSON.stringify(s3));
+    const vx = await issue(drum, { qty: 1, note: "x", vesselId: "TIDAK-ADA" });
+    assert("kapal tidak dikenal → 422", vx.statusCode === 422, vx.body);
     const d = await issue(plat, { cut: { lengthMm: 7000, widthMm: 100 }, note: "x" });
     assert("potongan lebih besar dari lembar → 422", d.statusCode === 422, d.body);
     const e = await issue(drum, { qty: 10, note: "" });
     assert("tanpa catatan → 400", e.statusCode === 400, e.body);
   } finally {
-    await exec("DELETE FROM movements WHERE data LIKE ? OR data LIKE ?", [`%${drum}%`, `%${plat}%`]);
-    await exec("DELETE FROM audit_log WHERE row_id IN (?, ?)", [drum, plat]);
-    await exec("DELETE FROM inventory WHERE id IN (?, ?)", [drum, plat]);
+    await exec("DELETE FROM movements WHERE data LIKE ? OR data LIKE ? OR data LIKE ?", [`%${drum}%`, `%${plat}%`, `%${polos}%`]);
+    await exec("DELETE FROM audit_log WHERE row_id IN (?, ?, ?)", [drum, plat, polos]);
+    await exec("DELETE FROM inventory WHERE id IN (?, ?, ?)", [drum, plat, polos]);
   }
   console.log(`\n${passed}/${total} pemeriksaan barang keluar lolos.`);
   await app.close();

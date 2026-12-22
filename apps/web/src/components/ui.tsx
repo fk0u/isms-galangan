@@ -1,4 +1,3 @@
-import { fmtRupiahShort } from "../utils/format";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useId, useRef, useState, Component, type ErrorInfo } from "react";
 import { useT } from "../i18n/LanguageContext";
@@ -314,14 +313,23 @@ const kpiTone: Record<string, string> = {
   red: "bg-gradient-to-br from-red-500 via-rose-500 to-rose-600 shadow-rose-500/25",
 };
 
-/* Nominal besar di kartu tidak boleh pecah dua baris ("Rp" di atas, angka di
-   bawah). Rp >= 1 juta disingkat (Rb/Jt/M/T, gaya Indonesia); angka lengkap
-   tetap ada di tooltip (title) kartu. Nilai non-Rupiah dikembalikan apa adanya. */
-function compactMoney(value: string): string {
-  const m = /^Rp[\s\u00a0]?(-?[\d.]+)$/.exec(value.trim());
-  if (!m) return value;
-  const n = Number(m[1].replace(/\./g, ""));
-  return Number.isFinite(n) && Math.abs(n) >= 1_000_000 ? fmtRupiahShort(n) : value;
+/* Di HP kartu menutupi layar, jadi tab yang baru dibuka tidak terlihat. Gulir ke
+   sana, kecuali kartunya memang pindah halaman. */
+function showTabs(): void {
+  const path = window.location.pathname;
+  requestAnimationFrame(() => {
+    if (window.location.pathname !== path) return;
+    document.querySelector('[role="tablist"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+}
+
+/* Angka kartu selalu lengkap (revisi klien 22 Des: jangan dipersingkat). Supaya
+   "Rp 1.671.211.310" tetap satu baris, hurufnya mengecil mengikuti panjang teks. */
+function kpiSize(value: string): string {
+  if (value.length > 20) return "text-base";
+  if (value.length > 16) return "text-lg";
+  if (value.length > 11) return "text-[22px]";
+  return "text-[28px]";
 }
 
 export function KpiCard({
@@ -334,7 +342,10 @@ export function KpiCard({
   spark,
   chip = "navy",
   tone,
+  onClick,
 }: {
+  /** Diisi = kartu menjadi tombol (buka rincian / terapkan filter). */
+  onClick?: () => void;
   tone?: keyof typeof kpiTone;
   label: string;
   value: string;
@@ -352,15 +363,24 @@ export function KpiCard({
   // Sebelum data server pertama tiba, angka cache/seed bisa menyesatkan → tampil "-".
   const loading = useFirstLoadPending();
   if (loading) { value = NOT_LOADED; delta = undefined; hint = undefined; }
+  /* Seluruh kartu jadi satu tombol transparan di atasnya: keyboard dan pembaca
+     layar mendapat tombol asli tanpa mengubah isi kartu. */
+  const overlay = onClick ? (
+    <button type="button" onClick={() => { onClick(); showTabs(); }} aria-label={`${label}: ${value}`}
+      className="absolute inset-0 z-20 cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ocean-500" />
+  ) : null;
+  const cue = onClick ? <ArrowUpRight aria-hidden className="absolute bottom-3 right-3 h-4 w-4 opacity-50 print:hidden transition group-hover:opacity-100" /> : null;
   if (tone) {
     return (
-      <div className={`card-hover relative overflow-hidden rounded-2xl p-5 text-white shadow-lg transition-all duration-200 hover:-translate-y-0.5 ${kpiTone[tone]}`}>
+      <div className={`card-hover group relative overflow-hidden rounded-2xl p-5 text-white shadow-lg transition-all duration-200 hover:-translate-y-0.5 ${kpiTone[tone]}`}>
         {/* Subtle decorative background shine */}
+        {overlay}
+        {cue}
         <div aria-hidden className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full bg-white/10 blur-xl" />
         <div className="relative z-10 flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold uppercase tracking-wider text-white/80" title={label}>{label}</p>
-            <p className="mt-2 text-[30px] font-extrabold leading-none tracking-tight break-words tabular-nums" title={value}>{compactMoney(value)}</p>
+            <p className={`mt-2 ${kpiSize(value)} font-extrabold leading-tight tracking-tight break-words tabular-nums`} title={value}>{value}</p>
             {(delta ?? hint) && (
               <div className="mt-3 flex items-center gap-1.5">
                 <span className="inline-flex items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-xs">
@@ -379,11 +399,13 @@ export function KpiCard({
     );
   }
   return (
-    <Card className="card-hover relative overflow-hidden rounded-2xl p-5 bg-white border border-slate-100 shadow-[0_2px_12px_-2px_rgba(0,0,0,0.03)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <Card className={`card-hover group relative overflow-hidden rounded-2xl p-5 bg-white border border-slate-100 shadow-[0_2px_12px_-2px_rgba(0,0,0,0.03)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${onClick ? "hover:border-ocean-300" : ""}`}>
+      {overlay}
+      {cue}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-semibold uppercase tracking-wider text-slate-400" title={label}>{label}</p>
-          <p className="mt-2 text-[28px] font-extrabold leading-none tracking-tight text-slate-900 break-words tabular-nums" title={value}>{compactMoney(value)}</p>
+          <p className={`mt-2 ${kpiSize(value)} font-extrabold leading-tight tracking-tight text-slate-900 break-words tabular-nums`} title={value}>{value}</p>
           {delta ? (
             <p
               className={`mt-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${

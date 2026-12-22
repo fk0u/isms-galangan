@@ -373,10 +373,10 @@ export default function Vessels() {
       {modAlert.active && <AlertBannerView items={modAlert.items} onPick={pickNotif} dismiss={modAlert.dismiss} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label={S.vsKpiTotal} value={String(vessels.length)} icon={<Ship className="h-5 w-5" />} chip="navy" spark={fleetTrend} hint={S.vsKpiTotalHint} />
-        <KpiCard label={S.vsKpiDocking} value={String(vessels.filter((v) => v.status === "Dalam Docking").length)} icon={<Anchor className="h-5 w-5" />} chip="teal" spark={dockingTrend} />
-        <KpiCard label={S.vsKpiBuild} value={String(vessels.filter((v) => v.status === "Dalam Pembangunan").length)} icon={<Anchor className="h-5 w-5" />} chip="violet" spark={buildTrend} />
-        <KpiCard label={S.vsKpiCert} value={String(expiring)} delta={S.vsKpiCertDelta} deltaDirection="down" icon={<FileCheck2 className="h-5 w-5" />} chip="rose" spark={certTrend} />
+        <KpiCard onClick={() => { setQ(""); setCertFilter("Semua"); }} label={S.vsKpiTotal} value={String(vessels.length)} icon={<Ship className="h-5 w-5" />} chip="navy" spark={fleetTrend} hint={S.vsKpiTotalHint} />
+        <KpiCard onClick={() => { setQ("Dalam Docking"); setCertFilter("Semua"); }} label={S.vsKpiDocking} value={String(vessels.filter((v) => v.status === "Dalam Docking").length)} icon={<Anchor className="h-5 w-5" />} chip="teal" spark={dockingTrend} />
+        <KpiCard onClick={() => { setQ("Dalam Pembangunan"); setCertFilter("Semua"); }} label={S.vsKpiBuild} value={String(vessels.filter((v) => v.status === "Dalam Pembangunan").length)} icon={<Anchor className="h-5 w-5" />} chip="violet" spark={buildTrend} />
+        <KpiCard onClick={() => { setQ(""); setCertFilter("Perlu Perhatian"); }} label={S.vsKpiCert} value={String(expiring)} delta={S.vsKpiCertDelta} deltaDirection="down" icon={<FileCheck2 className="h-5 w-5" />} chip="rose" spark={certTrend} />
       </div>
 
       <div className="mt-4">

@@ -3,7 +3,7 @@
  *   termasuk pemenuhan otomatis permintaan proyek; Additional wajib alasan;
  *   lokasi simpan (gudang/rak/bin).
  * - Keluar: checklist permintaan proyek (F3-J-01), procurement alokasi PO proyek,
- *   dan Additional dengan satuan dasar (eceran) atau ukuran potongan (plat). */
+ *   dan keluar langsung untuk kapal (DirectIssueCard: utuh/eceran/potongan). */
 import { useMemo, useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, PackageCheck } from "lucide-react";
 import { AsyncButton, Card, EmptyState, Field, FormGrid, NumInput, toast } from "../../../components/ui";
@@ -11,7 +11,6 @@ import { useStore, type StoreItem } from "../../../data/store";
 import { useAuth } from "../../../auth/auth";
 import { poIsMultiItem, poOpenQty, usePoActions } from "../../../data/usePoActions";
 import { useFulfillMaterialRequest, useApproveMaterialRequest } from "../../../data/useMaterialRequest";
-import { useStockIssue } from "../../../data/useStockIssue";
 import { unitConversionOf } from "../../../utils/unitConversion";
 import { formatStockWithBase } from "../../../utils/stockIssue";
 import { fmtJumlah, todayISO } from "../../../utils/format";
@@ -20,6 +19,7 @@ import { useT } from "../../../i18n/LanguageContext";
 import { n_recv } from "../../../i18n/n_recv";
 import { Select } from "../../../components/inputs/Select";
 import { SearchSelect } from "../../../components/SearchSelect";
+import DirectIssueCard from "./DirectIssueCard";
 
 const RECEIVABLE = new Set(["Dikirim", "Dalam Pengiriman", "Diterima Sebagian"]);
 
@@ -32,7 +32,6 @@ export default function ReceiveIssueTab() {
   const poActions = usePoActions();
   const fulfill = useFulfillMaterialRequest();
   const approveMr = useApproveMaterialRequest();
-  const issue = useStockIssue();
   const inventory = useMemo(() => data.inventory ?? [], [data.inventory]);
 
   // Filter segmented: Masuk & Keluar
@@ -248,40 +247,6 @@ export default function ReceiveIssueTab() {
     setProcOut({ projectId: "", poId: "", itemId: "", qty: "", note: "" });
   };
 
-  // ---------- Additional keluar (eceran / potongan / biasa) ----------
-  const [addOut, setAddOut] = useState({ itemId: "", qty: "", cutL: "", cutW: "", reason: "", vessel: "", recipient: "" });
-  const outItem = inventory.find((i) => String(i.id) === addOut.itemId);
-  const outConv = outItem ? unitConversionOf(outItem) : null;
-  const isPlate = !!outConv?.dims?.lengthMm && !!outConv?.dims?.widthMm;
-  const saveAddOut = async () => {
-    if (!outItem) { toast(T.qtyInvalid, "info"); return; }
-    // Gudang mengeluarkan langsung tanpa permintaan/persetujuan; cukup catat kapal & penerima.
-    if (!addOut.vessel.trim()) { toast(T.vesselReq, "info"); return; }
-    if (!addOut.recipient.trim()) { toast(T.recipientReq, "info"); return; }
-    const outNote = [`${T.vessel}: ${addOut.vessel.trim()}`, `${T.recipient}: ${addOut.recipient.trim()}`, addOut.reason.trim()].filter(Boolean).join(" · ");
-    try {
-      if (outConv) {
-        const res = await issue({
-          itemId: String(outItem.id), note: outNote, actor,
-          ...(isPlate ? { cut: { lengthMm: Number(addOut.cutL), widthMm: Number(addOut.cutW) } } : { qty: Number(addOut.qty) }),
-        });
-        toast(T.outAddDone.replace("{n}", `${String(outItem.name)} ${fmtJumlah(res.baseQty)} ${res.baseUnit}`));
-      } else {
-        const qty = Number(addOut.qty);
-        if (!(qty > 0)) { toast(T.qtyInvalid, "info"); return; }
-        if (qty > Number(outItem.stock || 0)) { toast(T.stockShort, "info"); return; }
-        await update("inventory", String(outItem.id), { stock: Number(outItem.stock || 0) - qty });
-        await add("movements", {
-          item: String(outItem.name), itemId: String(outItem.id), type: "Pengeluaran", qty, unit: String(outItem.unit ?? "pcs"),
-          by: `${addOut.recipient.trim()} (${addOut.vessel.trim()})`, date: todayISO(), tone: "out", note: outNote, additional: true,
-          vessel: addOut.vessel.trim(), recipient: addOut.recipient.trim(),
-        }, { action: "barang keluar additional", target: `${String(outItem.name)} × ${qty}`, module: "Inventori" });
-        toast(T.outAddDone.replace("{n}", `${String(outItem.name)} × ${fmtJumlah(qty)}`));
-      }
-      setAddOut({ itemId: "", qty: "", cutL: "", cutW: "", reason: "", vessel: "", recipient: "" });
-    } catch (e) { toast(e instanceof Error ? e.message : String(e), "info"); }
-  };
-
   const stockLabel = (it: StoreItem) =>
     formatStockWithBase({ stock: Number(it.stock || 0), openBase: Number(it.openBase || 0) }, String(it.unit ?? ""), unitConversionOf(it));
   // Katalog ratusan barang: pemilih bisa diketik (nama/SKU) supaya gudang tidak perlu scroll panjang.
@@ -290,12 +255,6 @@ export default function ReceiveIssueTab() {
     label: String(i.name),
     subLabel: [i.sku ? `SKU: ${String(i.sku)}` : "", `${T.stockLbl}: ${stockLabel(i)}`].filter(Boolean).join(" · "),
   })), [inventory, T.stockLbl]);
-  const vesselOptions = useMemo(() => (data.vessels ?? []).map((v) => ({ value: String(v.name ?? v.id), label: String(v.name ?? v.id) })), [data.vessels]);
-  // Penerima = karyawan atau pemborong; boleh ketik bebas bila belum terdaftar.
-  const recipientOptions = useMemo(() => [
-    ...(data.employees ?? []).map((e) => ({ value: String(e.name ?? e.id), label: String(e.name ?? e.id), subLabel: T.recvEmp })),
-    ...(data.subcontractors ?? []).map((c) => ({ value: String(c.name ?? c.id), label: String(c.name ?? c.id), subLabel: T.recvSub })),
-  ].filter((o) => o.label), [data.employees, data.subcontractors, T.recvEmp, T.recvSub]);
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -709,78 +668,7 @@ export default function ReceiveIssueTab() {
 
         {/* Card Additional Keluar */}
         {(filterOut === "all" || filterOut === "additional") && (
-          <Card className="p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-navy-900">{T.addOutTitle}</h3>
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                {T.badgeAdditional}
-              </span>
-            </div>
-            <Field label={T.item}>
-              <SearchSelect value={addOut.itemId} onChange={(v) => setAddOut({ ...addOut, itemId: v })} options={itemOptions} placeholder={T.pickSearch} ariaLabel={T.item} emptyText={T.noItem} />
-            </Field>
-            {outItem && outConv && isPlate ? (
-              <>
-                <FormGrid>
-                  <Field label={T.cutL}>
-                    <NumInput
-                      min={0}
-                      className="input"
-                      value={addOut.cutL}
-                      onChange={(e) => setAddOut({ ...addOut, cutL: e.target.value })}
-                    />
-                  </Field>
-                  <Field label={T.cutW}>
-                    <NumInput
-                      min={0}
-                      className="input"
-                      value={addOut.cutW}
-                      onChange={(e) => setAddOut({ ...addOut, cutW: e.target.value })}
-                    />
-                  </Field>
-                </FormGrid>
-                <p className="mt-1 text-[11px] text-steel-500">
-                  {T.cutHint
-                    .replace("{L}", fmtJumlah(Number(outConv.dims?.lengthMm)))
-                    .replace("{W}", fmtJumlah(Number(outConv.dims?.widthMm)))
-                    .replace("{kg}", fmtJumlah(Number(outConv.dims?.weightKg ?? outConv.perUnit)))}
-                </p>
-              </>
-            ) : (
-              <Field
-                label={outConv ? T.unitBase.replace("{u}", outConv.baseUnit) : T.qty}
-                hint={outItem && outConv ? T.eceranHint.replace("{u}", outConv.baseUnit).replace("{s}", stockLabel(outItem)) : undefined}
-              >
-                <NumInput
-                  min={0}
-                  step={0.01}
-                  className="input"
-                  value={addOut.qty}
-                  onChange={(e) => setAddOut({ ...addOut, qty: e.target.value })}
-                />
-              </Field>
-            )}
-            <FormGrid>
-              <Field label={T.vessel} required>
-                <SearchSelect value={addOut.vessel} onChange={(v) => setAddOut({ ...addOut, vessel: v })} options={vesselOptions} placeholder={T.vesselPh} ariaLabel={T.vessel} allowCustom />
-              </Field>
-              <Field label={T.recipient} required>
-                <SearchSelect value={addOut.recipient} onChange={(v) => setAddOut({ ...addOut, recipient: v })} options={recipientOptions} placeholder={T.recipientPh} ariaLabel={T.recipient} allowCustom />
-              </Field>
-            </FormGrid>
-            <Field label={T.noteOpt}>
-              <input
-                className="input"
-                maxLength={300}
-                value={addOut.reason}
-                onChange={(e) => setAddOut({ ...addOut, reason: e.target.value })}
-                placeholder={T.reasonPh}
-              />
-            </Field>
-            <AsyncButton className="btn-secondary mt-3 text-xs" onAction={saveAddOut}>
-              {T.save}
-            </AsyncButton>
-          </Card>
+          <DirectIssueCard actor={actor} itemOptions={itemOptions} stockLabel={stockLabel} />
         )}
       </div>
     </div>

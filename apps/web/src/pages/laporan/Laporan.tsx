@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
@@ -100,6 +101,7 @@ function loadArc(): ReportArc[] {
 const LAP_COLS: CollectionKey[] = ["activities", "attendance", "boq", "branches", "equipment", "bookings", "maintenances", "incidents", "invoices", "ncr", "payables", "payroll", "projects", "purchaseOrders", "taxPeriods", "journals", "rabItems"];
 
 export default function Laporan() {
+  const navigate = useNavigate();
 
   const { data, branch, inBranch, wbsFor, log } = useStore();
   const pdfDoc = usePdfDoc();
@@ -517,10 +519,10 @@ export default function Laporan() {
           <div className="space-y-4">
             <p className="text-sm text-steel-500">{S.weekRangeProjects.replace("{a}", fmtTanggal(week0)).replace("{b}", fmtTanggal(week1)).replace("{n}", fmtJumlah(weekly.projects.length))}</p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" style={printAvoid}>
-              <KpiCard label={S.kpiActiveProject} value={dashIf(weekly.projects.length > 0, fmtJumlah(weekly.projects.length))} hint={dashIf(weekly.projects.length > 0, S.avgProgressHint.replace("{n}", String(Math.round(weekly.avgProgress))))} chip="navy" />
-              <KpiCard label={S.kpiInvoiceIssuedPaid} value={dashIf(weekly.invTerbit.length + weekly.invLunas.length > 0, `${fmtJumlah(weekly.invTerbit.length)} / ${fmtJumlah(weekly.invLunas.length)}`)} hint={dashIf(weekly.invTerbit.length + weekly.invLunas.length > 0, fmtRupiah(weekly.invLunasVal))} chip="teal" />
-              <KpiCard label={S.kpiPoIssued} value={dashIf(weekly.po.length > 0, fmtJumlah(weekly.po.length))} hint={dashIf(weekly.po.length > 0, fmtRupiah(weekly.poVal))} chip="amber" />
-              <KpiCard label={S.kpiAttendance} value={dashIf(weekly.att.length > 0, `${Math.round(weekly.hadirPct)}%`)} hint={dashIf(weekly.att.length > 0, S.attendanceHint.replace("{a}", fmtJumlah(weekly.hadir)).replace("{b}", fmtJumlah(weekly.att.length)))} chip="violet" />
+              <KpiCard onClick={() => navigate("/proyek")} label={S.kpiActiveProject} value={dashIf(weekly.projects.length > 0, fmtJumlah(weekly.projects.length))} hint={dashIf(weekly.projects.length > 0, S.avgProgressHint.replace("{n}", String(Math.round(weekly.avgProgress))))} chip="navy" />
+              <KpiCard onClick={() => navigate("/keuangan")} label={S.kpiInvoiceIssuedPaid} value={dashIf(weekly.invTerbit.length + weekly.invLunas.length > 0, `${fmtJumlah(weekly.invTerbit.length)} / ${fmtJumlah(weekly.invLunas.length)}`)} hint={dashIf(weekly.invTerbit.length + weekly.invLunas.length > 0, fmtRupiah(weekly.invLunasVal))} chip="teal" />
+              <KpiCard onClick={() => navigate("/procurement")} label={S.kpiPoIssued} value={dashIf(weekly.po.length > 0, fmtJumlah(weekly.po.length))} hint={dashIf(weekly.po.length > 0, fmtRupiah(weekly.poVal))} chip="amber" />
+              <KpiCard onClick={() => navigate("/absensi")} label={S.kpiAttendance} value={dashIf(weekly.att.length > 0, `${Math.round(weekly.hadirPct)}%`)} hint={dashIf(weekly.att.length > 0, S.attendanceHint.replace("{a}", fmtJumlah(weekly.hadir)).replace("{b}", fmtJumlah(weekly.att.length)))} chip="violet" />
             </div>
             <div style={printAvoid}>
             <Card className="p-4">
@@ -623,9 +625,9 @@ export default function Laporan() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" style={printAvoid}>
               <KpiCard label={S.revenueMonth.replace("{n}", fmtBulan(`${month}-01`))} value={dashIf(monthly.invLunas.length > 0, fmtMiliar(monthly.revenue))} hint={S.invoicePaidCount.replace("{n}", fmtJumlah(monthly.invLunas.length))} chip="teal" />
-              <KpiCard label={S.costApPayroll} value={dashIf(monthly.apLunas.length + monthly.payRows.length > 0, fmtMiliar(monthly.cost))} hint={dashIf(monthly.payRows.length > 0, S.payrollAmount.replace("{n}", fmtMiliar(monthly.payrollTotal)))} chip="navy" />
-              <KpiCard label={S.netProfit} value={dashIf(monthly.invLunas.length + monthly.apLunas.length + monthly.payRows.length > 0, fmtMiliar(monthly.laba))} hint={monthly.invLunas.length + monthly.apLunas.length + monthly.payRows.length > 0 ? (monthly.laba >= 0 ? S.surplusLabel : S.deficitLabel) : "—"} chip="violet" />
-              <KpiCard label={S.pph21Label} value={dashIf(monthly.payRows.length > 0, fmtRupiah(monthly.pph21))} hint={monthly.taxRow ? S.periodStatus.replace("{n}", String(monthly.taxRow.status)) : S.noPeriod} chip="amber" />
+              <KpiCard onClick={() => navigate("/keuangan")} label={S.costApPayroll} value={dashIf(monthly.apLunas.length + monthly.payRows.length > 0, fmtMiliar(monthly.cost))} hint={dashIf(monthly.payRows.length > 0, S.payrollAmount.replace("{n}", fmtMiliar(monthly.payrollTotal)))} chip="navy" />
+              <KpiCard onClick={() => navigate("/keuangan")} label={S.netProfit} value={dashIf(monthly.invLunas.length + monthly.apLunas.length + monthly.payRows.length > 0, fmtMiliar(monthly.laba))} hint={monthly.invLunas.length + monthly.apLunas.length + monthly.payRows.length > 0 ? (monthly.laba >= 0 ? S.surplusLabel : S.deficitLabel) : "—"} chip="violet" />
+              <KpiCard onClick={() => navigate("/payroll")} label={S.pph21Label} value={dashIf(monthly.payRows.length > 0, fmtRupiah(monthly.pph21))} hint={monthly.taxRow ? S.periodStatus.replace("{n}", String(monthly.taxRow.status)) : S.noPeriod} chip="amber" />
             </div>
             <div style={printAvoid}>
             <Card className="p-4">
@@ -674,9 +676,9 @@ export default function Laporan() {
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" style={printAvoid}>
                 <KpiCard label={S.budgetVsActual} value={dashIf(num(project.budget) + num(project.actual) > 0, fmtMiliar(num(project.actual)))} hint={dashIf(num(project.budget) > 0, S.fromAmount.replace("{n}", fmtMiliar(num(project.budget))))} chip="navy" />
-                <KpiCard label={S.progressLabel} value={dashIf(!!project, `${num(project.progress)}%`)} hint={dashIf(!!project.status, String(project.status ?? ""))} chip="teal" />
+                <KpiCard onClick={() => navigate("/proyek/monitoring")} label={S.progressLabel} value={dashIf(!!project, `${num(project.progress)}%`)} hint={dashIf(!!project.status, String(project.status ?? ""))} chip="teal" />
                 <KpiCard label={S.boqTotal} value={dashIf(boqRows.length > 0, fmtMiliar(boqTotal))} hint={S.itemCountSuffix.replace("{n}", fmtJumlah(boqRows.length))} chip="violet" />
-                <KpiCard label={S.invoiceLabel} value={dashIf(projInvoices.length > 0, fmtMiliar(projInvTotal))} hint={S.invoiceCount.replace("{n}", fmtJumlah(projInvoices.length))} chip="amber" />
+                <KpiCard onClick={() => navigate("/keuangan")} label={S.invoiceLabel} value={dashIf(projInvoices.length > 0, fmtMiliar(projInvTotal))} hint={S.invoiceCount.replace("{n}", fmtJumlah(projInvoices.length))} chip="amber" />
                 {/* Biaya equipment yang dibebankan ke proyek ini. Angka yang sama
                     dipakai ProjectDetail & tab Biaya modul Equipment
                     (utils/projectCost.ts) - sebelumnya tidak muncul sama sekali
