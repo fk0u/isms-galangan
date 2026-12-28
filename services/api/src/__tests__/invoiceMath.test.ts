@@ -87,3 +87,30 @@ describe("changesInvoiceMoney", () => {
     expect(changesInvoiceMoney(row, { jasaTotal: 11 })).toBe(true);
   });
 });
+
+describe("persetujuan ulang (setting REAPPROVE_INVOICE_INCREASE)", () => {
+  const approved = { status: "Disetujui", ppnRate: 12, pphRate: 2, skdt: false, dpApplied: 0, retentionPct: 0, jasaTotal: 1_000_000, matTotal: 0, grandTotal: 1_100_000, directorApproved: true, directorName: "Direktur Contoh" };
+
+  it("mati (default): status tidak berubah walau nominal naik", () => {
+    const r = invoiceMoneyPatch(approved, { ...approved, jasaTotal: 2_000_000 });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.data.status).toBe("Disetujui");
+    expect(r.data.directorApproved).toBe(true);
+  });
+
+  it("nyala: nominal naik mengembalikan ke Diajukan dan menghapus persetujuan direktur", () => {
+    const r = invoiceMoneyPatch(approved, { ...approved, jasaTotal: 2_000_000 }, { reapproveOnIncrease: true, now: "2026-12-28T00:00:00.000Z" });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.data.status).toBe("Diajukan");
+    expect(r.data.directorApproved).toBe(false);
+    expect(r.data.reapprovalFrom).toEqual({ status: "Disetujui", grandTotal: 1_100_000 });
+  });
+
+  it("nyala: nominal turun atau invoice masih Draft tidak perlu persetujuan ulang", () => {
+    const turun = invoiceMoneyPatch(approved, { ...approved, jasaTotal: 500_000 }, { reapproveOnIncrease: true });
+    expect("data" in turun && turun.data.status).toBe("Disetujui");
+    const draft = { ...approved, status: "Draft" };
+    const naik = invoiceMoneyPatch(draft, { ...draft, jasaTotal: 2_000_000 }, { reapproveOnIncrease: true });
+    expect("data" in naik && naik.data.status).toBe("Draft");
+  });
+});

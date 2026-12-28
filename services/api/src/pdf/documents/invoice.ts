@@ -74,6 +74,8 @@ export interface InvoiceInput {
   signerTitle?: string;
   /** Kota di baris "Samarinda, 22 Desember 2026". */
   city?: string;
+  /** Tanggal tanda tangan; kosong = tanggal invoice (revisi CTO 28 Des). */
+  signDate?: string;
   /** Untuk perhatian (ATTN) di alamat tujuan. */
   attn?: string;
   /** Rekening tujuan pembayaran yang dipilih pada invoice. */
@@ -130,7 +132,8 @@ function closingBlock(input: InvoiceInput, locale: Locale): Block {
             const rx = x + rightX;
             const mid = (t: string, yy: number, font: "regular" | "bold"): void =>
               drawText(c, rec, t, rx, yy, rightW, { font, size: TYPE.base, align: "center" });
-            mid(`${input.city || "Samarinda"}, ${longDate(input.tanggal)}`, y + base, "regular");
+            const signDate = isBlank(input.signDate) ? input.tanggal : String(input.signDate);
+            mid(`${input.city || "Samarinda"}, ${longDate(signDate)}`, y + base, "regular");
             mid(KOP.name, y + lh + base, "bold");
             const nameY = y + lh * 2 + signGap + base;
             mid(input.signer, nameY, "bold");

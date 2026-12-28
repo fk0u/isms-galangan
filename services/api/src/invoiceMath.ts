@@ -105,9 +105,27 @@ export function changesInvoiceMoney(before: Data, patch: Data | undefined): bool
  * hanya bila payload menyentuh nominal, supaya PATCH status/metadata pada
  * invoice impor lama (yang angkanya bisa beda pembulatan) tidak ikut ditulis ulang.
  */
+/** Status setelah invoice disetujui; dipakai aturan persetujuan ulang. */
+export const INVOICE_APPROVED_STATUS = new Set(["Disetujui", "Belum Dibayar", "Terlambat"]);
+
+/** Neto yang tampil di kartu dan PDF: grandTotal bila ada, kalau tidak amount - retensi. */
+export function invoiceNeto(d: Data): number {
+  const grand = Number(d.grandTotal) || 0;
+  return grand > 0 ? grand : Math.max(0, (Number(d.amount) || 0) - (Number(d.retentionAmt) || 0));
+}
+
+export interface InvoiceMoneyOptions {
+  /** Setting REAPPROVE_INVOICE_INCREASE: grand total yang naik setelah
+   *  invoice disetujui mengembalikannya ke Diajukan untuk disetujui ulang. */
+  reapproveOnIncrease?: boolean;
+  /** Waktu ISO untuk jejak persetujuan ulang. */
+  now?: string;
+}
+
 export function invoiceMoneyPatch(
   before: Data,
   merged: Data,
+  opts: InvoiceMoneyOptions = {},
 ): { error: string; status: 409 | 422 } | { data: Data } {
   const status = String(before.status ?? "");
   if (INVOICE_LOCKED_STATUS.has(status)) {
@@ -167,9 +185,28 @@ export function invoiceMoneyPatch(
   if (!(m.total > 0)) return { status: 422, error: "Total invoice harus lebih dari 0" };
   if (!(m.grand > 0)) return { status: 422, error: "Grand total invoice harus lebih dari 0 setelah pajak dan potongan" };
 
+  /* Persetujuan ulang (opsional, default mati): nominal yang NAIK setelah
+     invoice disetujui membatalkan persetujuannya, termasuk persetujuan
+     direktur. Turun tidak, karena tagihan yang lebih kecil tidak menambah
+     risiko yang disetujui. */
+  const oldNeto = invoiceNeto(before);
+  const reapprove = opts.reapproveOnIncrease === true
+    && INVOICE_APPROVED_STATUS.has(status)
+    && m.grand > oldNeto;
+
   return {
     data: {
       ...merged,
+      ...(reapprove
+        ? {
+            status: "Diajukan",
+            directorApproved: false,
+            directorName: "",
+            directorAt: "",
+            reapprovalAt: opts.now ?? new Date().toISOString(),
+            reapprovalFrom: { status, grandTotal: oldNeto },
+          }
+        : {}),
       ...(lines ? { lines } : {}),
       jasaTotal: m.jasa,
       matTotal: m.material,

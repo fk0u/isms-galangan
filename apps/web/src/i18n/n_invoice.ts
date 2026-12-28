@@ -42,6 +42,9 @@ export const n_invoice = {
     nomGrandNeg: "Grand total harus lebih dari 0 setelah pajak dan potongan",
     nomDp: "Potongan DP",
     nomRet: "Retensi",
+    nomReapprove: "Grand total naik: setelah disimpan, invoice kembali ke Diajukan dan wajib disetujui ulang.",
+    signDate: "Tanggal tanda tangan",
+    signDateHint: "Kosong = sama dengan tanggal invoice",
   },
   en: {
     cfgTitle: "Invoice bank accounts & signatory",
@@ -85,5 +88,8 @@ export const n_invoice = {
     nomGrandNeg: "Grand total must be more than 0 after taxes and deductions",
     nomDp: "Down payment",
     nomRet: "Retention",
+    nomReapprove: "Grand total goes up: after saving, the invoice returns to Diajukan and must be approved again.",
+    signDate: "Signature date",
+    signDateHint: "Empty = same as the invoice date",
   },
 };

@@ -980,6 +980,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     dpRef: "", // referensi DP wajib bila dpApplied > 0 (cth INV/UM-SMD-2026-001)
     noInv: "", // kosong = nomor otomatis berikutnya
     date: todayISO(),
+    signDate: "", // tanggal tanda tangan; kosong = tanggal invoice
     attn: "",
     bankIdx: "0", // urutan di setting INVOICE_CONFIG; 0 = rekening utama
   });
@@ -1324,7 +1325,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
 
   // Piutang: ubah invoice yang belum lunas.
   const [invEdit, setInvEdit] = useState<StoreItem | null>(null);
-  const [invEditForm, setInvEditForm] = useState({ client: "", kodePembantu: "", due: "", paymentTerm: "", milestoneRef: "", nsfp: "", noFaktur: "", noInv: "", date: "", attn: "", bankIdx: "" });
+  const [invEditForm, setInvEditForm] = useState({ client: "", kodePembantu: "", due: "", paymentTerm: "", milestoneRef: "", nsfp: "", noFaktur: "", noInv: "", date: "", signDate: "", attn: "", bankIdx: "" });
   /* Edit nominal (revisi CTO 28 Des): baris rincian bila invoice punya `lines`,
      kalau tidak nilai jasa/material agregat (invoice impor). Nilai disimpan
      sebagai digit mentah dari MoneyInput. */
@@ -2178,6 +2179,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
       id: invId,
       noInv,
       date: invForm.date,
+      ...(invForm.signDate ? { signDate: invForm.signDate } : {}),
       attn: invForm.attn.trim(),
       /* Disalin, bukan dirujuk: rekening di invoice yang sudah dikirim tidak
          boleh berubah saat daftar rekening di Pengaturan diubah. */
@@ -2221,7 +2223,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     }
     toast(S.invCreated.replace("{a}", String(created.noInv ?? created.id)));
     setShowInv(false);
-    setInvForm({ project: "", billingType: "DP 1", milestoneRef: "", serviceRef: "", clientPO: "", retentionPct: "0", due: "", paymentTerm: "Termin 1", nsfp: "", noFaktur: "", kodePembantu: "", skdt: false, dpApplied: "", dpRef: "", noInv: "", date: todayISO(), attn: "", bankIdx: "0" });
+    setInvForm({ project: "", billingType: "DP 1", milestoneRef: "", serviceRef: "", clientPO: "", retentionPct: "0", due: "", paymentTerm: "Termin 1", nsfp: "", noFaktur: "", kodePembantu: "", skdt: false, dpApplied: "", dpRef: "", noInv: "", date: todayISO(), signDate: "", attn: "", bankIdx: "0" });
     setInvLines([emptyLine()]);
     } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
   };
@@ -2445,7 +2447,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
   };
 
   const invEditExtra = (inv: StoreItem) => ({
-    noInv: String(inv.noInv ?? ""), date: String(inv.date ?? ""), attn: String(inv.attn ?? ""),
+    noInv: String(inv.noInv ?? ""), date: String(inv.date ?? ""), signDate: String(inv.signDate ?? ""), attn: String(inv.attn ?? ""),
     bankIdx: String(Math.max(-1, invCfg.banks.findIndex((b) => b.no === (inv.bank as { no?: string } | undefined)?.no))).replace("-1", ""),
   });
   /** Nominal invoice terkunci setelah uangnya diterima atau dihapusbukukan;
@@ -2504,6 +2506,14 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     }
     return num(invEditAgg.jasa) !== Math.round(num(invEdit.jasaTotal)) || num(invEditAgg.material) !== Math.round(num(invEdit.matTotal));
   };
+  /* Setting REAPPROVE_INVOICE_INCREASE (default 0): grand total yang naik
+     setelah Disetujui mengembalikan invoice ke Diajukan. Server yang
+     menerapkannya; ini hanya peringatan di form. */
+  const invEditReapprove = invEdit !== null && invEditMoney !== null
+    && getSetting(data, "REAPPROVE_INVOICE_INCREASE", 0) === 1
+    && ["Disetujui", "Belum Dibayar", "Terlambat"].includes(String(invEdit.status))
+    && invEditHasBase && !invMoneyLocked(invEdit) && invEditMoneyChanged()
+    && invEditMoney.grand > invNeto(invEdit);
   const setInvEditLine = (idx: number, k: "desc" | "kategori" | "amount", v: string) =>
     setInvEditLines((ls) => ls.map((l, i) => (i === idx ? { ...l, [k]: v } : l)));
   // --- Piutang: ubah invoice belum lunas ---
@@ -2549,10 +2559,13 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
       };
     }
     const grandBefore = invNeto(invEdit);
+    const willReapprove = moneyChanged && invEditReapprove;
     try {
     await update("invoices", invEdit.id, {
       noInv, attn: invEditForm.attn.trim(),
       ...(invEditForm.date ? { date: invEditForm.date } : {}),
+      // Kosong = PDF memakai tanggal invoice; string kosong disimpan supaya bisa dihapus lagi.
+      signDate: invEditForm.signDate,
       ...(bank ? { bank } : {}),
       client: invEditForm.client.trim(),
       kodePembantu: invEditForm.kodePembantu.trim() || invEditForm.client.trim(),
@@ -2565,6 +2578,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
       moneyChanged && invEditMoney ? `${invEdit.id}: grand ${fmtRupiah(grandBefore)} -> ${fmtRupiah(invEditMoney.grand)}` : invEdit.id,
       "Keuangan",
     );
+    if (willReapprove) log("mengembalikan invoice ke Diajukan (nominal naik)", invEdit.id, "Keuangan");
     toast(S.invUpdated.replace("{a}", invEdit.id));
     setInvEdit(null);
     } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
@@ -5387,6 +5401,9 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
             <Field label={I.date} required>
               <input type="date" required className="input" value={invForm.date} onChange={(e) => setInv("date", e.target.value)} />
             </Field>
+            <Field label={I.signDate} hint={I.signDateHint}>
+              <input type="date" className="input" value={invForm.signDate ?? ""} onChange={(e) => setInv("signDate", e.target.value)} />
+            </Field>
             <Field label={I.bank} hint={invCfg.banks.length === 0 ? I.bankNone : undefined}>
               <Select className="input" value={invForm.bankIdx} disabled={invCfg.banks.length === 0} onChange={(e) => setInv("bankIdx", e.target.value)}>
                 {invCfg.banks.length === 0 && <option value="0">-</option>}
@@ -6156,6 +6173,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
             <Field label={S.fTermin}><input className="input" value={invEditForm.paymentTerm} onChange={(e) => setInvEditForm({ ...invEditForm, paymentTerm: e.target.value })} /></Field>
             <Field label={I.noInv}><input className="input font-mono" maxLength={60} value={invEditForm.noInv} placeholder={nextInvoiceNumber(data.invoices ?? [], invEditForm.date || today)} onChange={(e) => setInvEditForm({ ...invEditForm, noInv: e.target.value })} /></Field>
             <Field label={I.date}><input type="date" className="input" value={invEditForm.date} onChange={(e) => setInvEditForm({ ...invEditForm, date: e.target.value })} /></Field>
+            <Field label={I.signDate} hint={I.signDateHint}><input type="date" className="input" value={invEditForm.signDate} onChange={(e) => setInvEditForm({ ...invEditForm, signDate: e.target.value })} /></Field>
             <Field label={I.bank} hint={invCfg.banks.length === 0 ? I.bankNone : undefined}>
               <Select className="input" value={invEditForm.bankIdx} disabled={invCfg.banks.length === 0} onChange={(e) => setInvEditForm({ ...invEditForm, bankIdx: e.target.value })}>
                 <option value="">{I.bankPick}</option>
@@ -6221,6 +6239,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                     </p>
                   )}
                   <p className="text-xs text-steel-500">{I.nomHint}</p>
+                  {invEditReapprove && <p className="text-xs font-medium text-amber-700">{I.nomReapprove}</p>}
                 </>
               )}
             </div>
