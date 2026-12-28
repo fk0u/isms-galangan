@@ -233,6 +233,7 @@ const invoiceRecipe: Recipe<InvoiceInput> = {
       signer: cfg.signerName || kopDirector(),
       signerTitle: cfg.signerTitle,
       city: cfg.city,
+      ...(str(inv, "signDate") !== "-" ? { signDate: str(inv, "signDate") } : {}),
       /* Rekening disalin ke invoice saat dibuat, jadi mengubah daftar rekening
          tidak mengubah invoice lama. Invoice tanpa pilihan memakai yang utama. */
       bank: bankOf(inv.bank) ?? cfg.bank,
