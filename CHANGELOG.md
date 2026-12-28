@@ -5,6 +5,9 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/). Versi
 ## [Unreleased]
 
 ### Added
+- **Invoice: format PDF baru dan edit nominal (revisi CTO 28 Des):**
+  - PDF invoice mengikuti contoh klien: blok keterangan (Tanggal, Kepada, Proyek, Kapal, Termin, Jenis, Jatuh Tempo), tabel Uraian/Jumlah, TOTAL, DPP Nilai Lain (11/12 × TOTAL), PPN, PPh 23 (2% x Nilai Jasa) dalam kurung, GRAND TOTAL, terbilang dalam tanda kutip. Surat pengantar "Kepada Yth / Dengan Hormat" dihapus.
+  - Form "Ubah invoice" bisa mengubah nominal (baris rincian, atau nilai jasa/material untuk invoice impor) selama belum Lunas/Dihapusbukukan. Server menghitung ulang DPP, PPN, PPh, retensi, dan grand total (`services/api/src/invoiceMath.ts`) dan menolak perubahan nominal pada invoice terkunci.
 - **Procurement & Pengadaan:**
   - Form Minta Barang (PR) terhubung langsung ke katalog Inventori dengan pencarian real-time dan kartu detail stok barang (#113).
   - Deep-link penambahan material baru (`/inventori?tab=Katalog&action=tambah&name=...`) saat barang belum terdaftar di inventori (#113).
@@ -25,6 +28,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/). Versi
   - Komponen aktivitas terkini dan stabilitas posisi urutan daftar berdasarkan waktu pembuatan (#118).
 
 ### Fixed & Changed
+- **Rekening pembayaran di form invoice:** role yang boleh membuat/mengubah invoice tapi tidak boleh membaca `settings` (finance, commercial, dst.) kini melihat daftar rekening & penanda tangan lewat `GET /api/invoice-config` (baca saja, isi SET-INVOICE saja). Pengaturan rekening tetap hanya untuk role dengan izin tulis settings.
 - **Persetujuan Gudang di Server (ADR-0018):** Validasi izin gudang dan otorisasi mutasi stok ditegakkan di sisi API (#116).
 - **Guard Validasi Server:** Pengetatan validasi server untuk WBS, peran PM, dan transfer material (#117).
 - **Hardening Keamanan & Data:** Perbaikan temuan review audit data pada modul pengadaan & keuangan (#115).

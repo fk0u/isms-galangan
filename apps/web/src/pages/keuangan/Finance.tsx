@@ -50,7 +50,7 @@ import { useBusy } from "../../components/ui";
 import { n_fin } from "../../i18n/n_fin";
 import { isStockOut, movementProjectId, movementValue } from "../../utils/materialUsage";
 import { n_invoice } from "../../i18n/n_invoice";
-import { bankLabel, invoiceConfigOf } from "../../utils/invoiceConfig";
+import { bankLabel, invoiceConfigOf, parseInvoiceConfig, type InvoiceConfig } from "../../utils/invoiceConfig";
 import PayrollTab from "./tabs/PayrollTab";
 import RabTab from "./tabs/RabTab";
 import ExportScopeModal, { scopeToHist, type ExportScope } from "./tabs/ExportScopeModal";
@@ -67,7 +67,7 @@ import { createdAtOf, lastTouchedAt } from "../../utils/timestamps";
 import { getSetting } from "../../utils/settings";
 import { useDraftState } from "../../utils/draft";
 import { sameName } from "../../utils/names";
-import { nextInvoiceNumber, sbInvoiceMath, maxSeq, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT, DPP_FACTOR } from "../../utils/sb";
+import { nextInvoiceNumber, sbInvoiceMath, invoiceRecalc, maxSeq, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT, DPP_FACTOR } from "../../utils/sb";
 import { exportExcel, exportExcelSheets, styledRow } from "../../utils/export";
 import { buildFinancialFormatSheets, fmtPeriodeLaporan, periodStartOf } from "../../data/financialWorkbookBuilder";
 import { durasiJam, parseJam } from "../../utils/time24";
@@ -980,10 +980,26 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     dpRef: "", // referensi DP wajib bila dpApplied > 0 (cth INV/UM-SMD-2026-001)
     noInv: "", // kosong = nomor otomatis berikutnya
     date: todayISO(),
+    signDate: "", // tanggal tanda tangan; kosong = tanggal invoice
     attn: "",
     bankIdx: "0", // urutan di setting INVOICE_CONFIG; 0 = rekening utama
   });
-  const invCfg = useMemo(() => invoiceConfigOf(data.settings), [data.settings]);
+  /* Rekening & penanda tangan invoice. Role yang boleh membaca `settings`
+     memakai data store (langsung ikut berubah setelah diedit di Pengaturan).
+     Role lain yang boleh menulis invoice (finance, commercial, ...) tidak
+     bisa membaca `settings`, jadi store-nya hanya berisi seed tanpa rekening;
+     mereka mengambil isi SET-INVOICE dari endpoint khusus (laporan CTO 28 Des). */
+  const canReadSettings = hasPermission(finUser?.permissions, "settings", "r");
+  const [invCfgRemote, setInvCfgRemote] = useState<InvoiceConfig | null>(null);
+  useEffect(() => {
+    if (canReadSettings || !canWriteInvoices || !isBackendConfigured()) return;
+    let alive = true;
+    apiFetch<{ config?: unknown }>("/api/invoice-config")
+      .then((r) => { if (alive) setInvCfgRemote(parseInvoiceConfig(r.config)); })
+      .catch(() => { /* gagal/offline: tetap pakai settings lokal */ });
+    return () => { alive = false; };
+  }, [canReadSettings, canWriteInvoices]);
+  const invCfg = useMemo(() => invCfgRemote ?? invoiceConfigOf(data.settings), [invCfgRemote, data.settings]);
   const [invLines, setInvLines] = useDraftState<InvLine[]>("isms.draft.finance.invLines", [emptyLine()]);
   const [payTarget, setPayTarget] = useState<StoreItem | null>(null);
   const [apTarget, setApTarget] = useState<StoreItem | null>(null);
@@ -1324,7 +1340,12 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
 
   // Piutang: ubah invoice yang belum lunas.
   const [invEdit, setInvEdit] = useState<StoreItem | null>(null);
-  const [invEditForm, setInvEditForm] = useState({ client: "", kodePembantu: "", due: "", paymentTerm: "", milestoneRef: "", nsfp: "", noFaktur: "", noInv: "", date: "", attn: "", bankIdx: "" });
+  const [invEditForm, setInvEditForm] = useState({ client: "", kodePembantu: "", due: "", paymentTerm: "", milestoneRef: "", nsfp: "", noFaktur: "", noInv: "", date: "", signDate: "", attn: "", bankIdx: "" });
+  /* Edit nominal (revisi CTO 28 Des): baris rincian bila invoice punya `lines`,
+     kalau tidak nilai jasa/material agregat (invoice impor). Nilai disimpan
+     sebagai digit mentah dari MoneyInput. */
+  const [invEditLines, setInvEditLines] = useState<Array<{ desc: string; kategori: string; amount: string; orig: Record<string, unknown> }>>([]);
+  const [invEditAgg, setInvEditAgg] = useState({ jasa: "", material: "" });
   /* Hapus invoice (belum ada di modul ini sama sekali). */
   const [delInvoice, setDelInvoice] = useState<StoreItem | null>(null);
 
@@ -2173,6 +2194,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
       id: invId,
       noInv,
       date: invForm.date,
+      ...(invForm.signDate ? { signDate: invForm.signDate } : {}),
       attn: invForm.attn.trim(),
       /* Disalin, bukan dirujuk: rekening di invoice yang sudah dikirim tidak
          boleh berubah saat daftar rekening di Pengaturan diubah. */
@@ -2216,7 +2238,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     }
     toast(S.invCreated.replace("{a}", String(created.noInv ?? created.id)));
     setShowInv(false);
-    setInvForm({ project: "", billingType: "DP 1", milestoneRef: "", serviceRef: "", clientPO: "", retentionPct: "0", due: "", paymentTerm: "Termin 1", nsfp: "", noFaktur: "", kodePembantu: "", skdt: false, dpApplied: "", dpRef: "", noInv: "", date: todayISO(), attn: "", bankIdx: "0" });
+    setInvForm({ project: "", billingType: "DP 1", milestoneRef: "", serviceRef: "", clientPO: "", retentionPct: "0", due: "", paymentTerm: "Termin 1", nsfp: "", noFaktur: "", kodePembantu: "", skdt: false, dpApplied: "", dpRef: "", noInv: "", date: todayISO(), signDate: "", attn: "", bankIdx: "0" });
     setInvLines([emptyLine()]);
     } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
   };
@@ -2440,9 +2462,75 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
   };
 
   const invEditExtra = (inv: StoreItem) => ({
-    noInv: String(inv.noInv ?? ""), date: String(inv.date ?? ""), attn: String(inv.attn ?? ""),
+    noInv: String(inv.noInv ?? ""), date: String(inv.date ?? ""), signDate: String(inv.signDate ?? ""), attn: String(inv.attn ?? ""),
     bankIdx: String(Math.max(-1, invCfg.banks.findIndex((b) => b.no === (inv.bank as { no?: string } | undefined)?.no))).replace("-1", ""),
   });
+  /** Nominal invoice terkunci setelah uangnya diterima atau dihapusbukukan;
+   *  server menolak dengan aturan yang sama (invoiceMath.ts). */
+  const invMoneyLocked = (inv: StoreItem | null): boolean =>
+    inv !== null && (String(inv.status) === "Lunas" || String(inv.status) === "Dihapusbukukan");
+  /** Rincian invoice yang tersimpan; baris tanpa `amount` (form lama) dihitung dari isinya. */
+  const storedLineAmount = (l: Record<string, unknown>): number =>
+    num(l.amount) || num(l.qty) * num(l.price) || num(l.rate) * num(l.hours);
+  const openInvEdit = (inv: StoreItem) => {
+    setInvEdit(inv);
+    setInvEditForm({
+      client: String(inv.client ?? ""),
+      kodePembantu: String(inv.kodePembantu ?? inv.client ?? ""),
+      due: String(inv.due ?? ""),
+      paymentTerm: String(inv.paymentTerm ?? ""),
+      milestoneRef: String(inv.milestoneRef ?? ""),
+      nsfp: String(inv.nsfp ?? ""),
+      noFaktur: String(inv.noFaktur ?? ""), ...invEditExtra(inv),
+    });
+    const lines = Array.isArray(inv.lines)
+      ? (inv.lines as unknown[]).filter((l): l is Record<string, unknown> => typeof l === "object" && l !== null)
+      : [];
+    setInvEditLines(lines.map((l) => ({
+      desc: String(l.desc ?? ""),
+      kategori: String(l.kategori ?? "Jasa") === "Material" ? "Material" : "Jasa",
+      amount: String(Math.round(storedLineAmount(l))),
+      orig: l,
+    })));
+    setInvEditAgg({ jasa: String(Math.round(num(inv.jasaTotal))), material: String(Math.round(num(inv.matTotal))) });
+  };
+  /* Invoice tanpa baris dan tanpa nilai jasa/material (mis. tagihan retensi
+     hasil rilis) tidak punya dasar hitung pajak - nominalnya tidak diedit di sini. */
+  const invEditHasBase = invEdit !== null && (invEditLines.length > 0 || num(invEdit.jasaTotal) + num(invEdit.matTotal) > 0);
+  const invEditMoney = (() => {
+    if (!invEdit) return null;
+    const jasa = invEditLines.length > 0
+      ? invEditLines.filter((l) => l.kategori === "Jasa").reduce((s, l) => s + num(l.amount), 0)
+      : num(invEditAgg.jasa);
+    const material = invEditLines.length > 0
+      ? invEditLines.filter((l) => l.kategori === "Material").reduce((s, l) => s + num(l.amount), 0)
+      : num(invEditAgg.material);
+    return invoiceRecalc(invEdit as Record<string, unknown>, jasa, material);
+  })();
+  /** true bila nominal di form beda dari yang tersimpan. */
+  const invEditMoneyChanged = (): boolean => {
+    if (!invEdit || !invEditMoney) return false;
+    if (invEditLines.length > 0) {
+      const lines = Array.isArray(invEdit.lines) ? (invEdit.lines as Record<string, unknown>[]) : [];
+      return invEditLines.length !== lines.length || invEditLines.some((l, i) => {
+        const o = lines[i] ?? {};
+        return l.desc.trim() !== String(o.desc ?? "").trim()
+          || l.kategori !== (String(o.kategori ?? "Jasa") === "Material" ? "Material" : "Jasa")
+          || num(l.amount) !== Math.round(storedLineAmount(o));
+      });
+    }
+    return num(invEditAgg.jasa) !== Math.round(num(invEdit.jasaTotal)) || num(invEditAgg.material) !== Math.round(num(invEdit.matTotal));
+  };
+  /* Setting REAPPROVE_INVOICE_INCREASE (default 0): grand total yang naik
+     setelah Disetujui mengembalikan invoice ke Diajukan. Server yang
+     menerapkannya; ini hanya peringatan di form. */
+  const invEditReapprove = invEdit !== null && invEditMoney !== null
+    && getSetting(data, "REAPPROVE_INVOICE_INCREASE", 0) === 1
+    && ["Disetujui", "Belum Dibayar", "Terlambat"].includes(String(invEdit.status))
+    && invEditHasBase && !invMoneyLocked(invEdit) && invEditMoneyChanged()
+    && invEditMoney.grand > invNeto(invEdit);
+  const setInvEditLine = (idx: number, k: "desc" | "kategori" | "amount", v: string) =>
+    setInvEditLines((ls) => ls.map((l, i) => (i === idx ? { ...l, [k]: v } : l)));
   // --- Piutang: ubah invoice belum lunas ---
   const saveInvEdit = async () => {
     if (!invEdit) return;
@@ -2451,17 +2539,61 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     const noInv = invEditForm.noInv.trim();
     if (noInv && noInvTaken(noInv, String(invEdit.id))) { toast(I.noInvUsed.replace("{a}", noInv), "info"); return; }
     const bank = invEditForm.bankIdx === "" ? undefined : invCfg.banks[Number(invEditForm.bankIdx)];
+    /* Nominal hanya ikut dikirim bila memang berubah, supaya edit metadata
+       biasa tidak menulis ulang angka invoice impor lama. Pajak dan grand
+       total di sini hanya pratinjau: server menghitung ulang dan angkanya
+       yang disimpan (invoiceMath.ts). */
+    const moneyChanged = invEditHasBase && !invMoneyLocked(invEdit) && invEditMoneyChanged();
+    let moneyPatch: Record<string, unknown> = {};
+    if (moneyChanged && invEditMoney) {
+      if (invEditLines.length > 0 && invEditLines.some((l) => l.desc.trim() === "" || l.amount === "")) { toast(I.nomLineInvalid, "info"); return; }
+      if (!(invEditMoney.total > 0)) { toast(I.nomZero, "info"); return; }
+      if (!(invEditMoney.grand > 0)) { toast(I.nomGrandNeg, "info"); return; }
+      moneyPatch = {
+        ...(invEditLines.length > 0
+          ? {
+              /* Baris lama dipertahankan field-nya (jam, satuan); nilai dari
+                 form menimpa amount dan harga. QTY tidak dicetak sejak 22 Des. */
+              lines: invEditLines.map((l) => ({
+                ...l.orig,
+                desc: l.desc.trim(),
+                kategori: l.kategori,
+                amount: num(l.amount),
+                ...(num(l.orig.rate) > 0 && num(l.orig.hours) > 0 ? {} : { qty: 1, price: num(l.amount) }),
+              })),
+            }
+          : {}),
+        jasaTotal: invEditMoney.jasa,
+        matTotal: invEditMoney.material,
+        amount: invEditMoney.total,
+        dpp: invEditMoney.dpp,
+        ppnAmt: invEditMoney.ppn,
+        pphAmt: invEditMoney.pph,
+        retentionAmt: invEditMoney.retentionAmt,
+        grandTotal: invEditMoney.grand,
+      };
+    }
+    const grandBefore = invNeto(invEdit);
+    const willReapprove = moneyChanged && invEditReapprove;
     try {
     await update("invoices", invEdit.id, {
       noInv, attn: invEditForm.attn.trim(),
       ...(invEditForm.date ? { date: invEditForm.date } : {}),
+      // Kosong = PDF memakai tanggal invoice; string kosong disimpan supaya bisa dihapus lagi.
+      signDate: invEditForm.signDate,
       ...(bank ? { bank } : {}),
       client: invEditForm.client.trim(),
       kodePembantu: invEditForm.kodePembantu.trim() || invEditForm.client.trim(),
       due: invEditForm.due, paymentTerm: invEditForm.paymentTerm,
       milestoneRef: invEditForm.milestoneRef.trim(), nsfp: invEditForm.nsfp.trim(), noFaktur: invEditForm.noFaktur.trim(),
+      ...moneyPatch,
     });
-    log("mengubah invoice", invEdit.id, "Keuangan");
+    log(
+      moneyChanged ? "mengubah nominal invoice" : "mengubah invoice",
+      moneyChanged && invEditMoney ? `${invEdit.id}: grand ${fmtRupiah(grandBefore)} -> ${fmtRupiah(invEditMoney.grand)}` : invEdit.id,
+      "Keuangan",
+    );
+    if (willReapprove) log("mengembalikan invoice ke Diajukan (nominal naik)", invEdit.id, "Keuangan");
     toast(S.invUpdated.replace("{a}", invEdit.id));
     setInvEdit(null);
     } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
@@ -3449,14 +3581,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                                     <button
                                       className="btn-secondary text-xs"
                                       title={S.editLockedNote}
-                                      onClick={() => {
-                                        setInvEdit(inv);
-                                        setInvEditForm({
-                                          client: String(inv.client ?? ""), kodePembantu: String(inv.kodePembantu ?? inv.client ?? ""),
-                                          due: String(inv.due ?? ""), paymentTerm: String(inv.paymentTerm ?? ""),
-                                          milestoneRef: String(inv.milestoneRef ?? ""), nsfp: String(inv.nsfp ?? ""), noFaktur: String(inv.noFaktur ?? ""), ...invEditExtra(inv),
-                                        });
-                                      }}
+                                      onClick={() => openInvEdit(inv)}
                                     >{S.editBtn}</button>
                                   )}
                                   {invNext(String(inv.status)).length === 0 && (String(inv.status) === "Lunas" || String(inv.status) === "Dihapusbukukan") && <span className="text-xs text-steel-400">-</span>}
@@ -4049,18 +4174,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                                 tone="neutral"
                                 label={S.editBtn}
                                 ariaLabel={`${S.editBtn} ${String(inv.id)}`}
-                                onClick={() => {
-                                  setInvEdit(inv);
-                                  setInvEditForm({
-                                    client: String(inv.client ?? ""),
-                                    kodePembantu: String(inv.kodePembantu ?? inv.client ?? ""),
-                                    due: String(inv.due ?? ""),
-                                    paymentTerm: String(inv.paymentTerm ?? ""),
-                                    milestoneRef: String(inv.milestoneRef ?? ""),
-                                    nsfp: String(inv.nsfp ?? ""),
-                                    noFaktur: String(inv.noFaktur ?? ""), ...invEditExtra(inv),
-                                  });
-                                }}
+                                onClick={() => openInvEdit(inv)}
                               />
                             )}
                             {canDeleteInvoices && (
@@ -5302,6 +5416,9 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
             <Field label={I.date} required>
               <input type="date" required className="input" value={invForm.date} onChange={(e) => setInv("date", e.target.value)} />
             </Field>
+            <Field label={I.signDate} hint={I.signDateHint}>
+              <input type="date" className="input" value={invForm.signDate ?? ""} onChange={(e) => setInv("signDate", e.target.value)} />
+            </Field>
             <Field label={I.bank} hint={invCfg.banks.length === 0 ? I.bankNone : undefined}>
               <Select className="input" value={invForm.bankIdx} disabled={invCfg.banks.length === 0} onChange={(e) => setInv("bankIdx", e.target.value)}>
                 {invCfg.banks.length === 0 && <option value="0">-</option>}
@@ -6071,6 +6188,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
             <Field label={S.fTermin}><input className="input" value={invEditForm.paymentTerm} onChange={(e) => setInvEditForm({ ...invEditForm, paymentTerm: e.target.value })} /></Field>
             <Field label={I.noInv}><input className="input font-mono" maxLength={60} value={invEditForm.noInv} placeholder={nextInvoiceNumber(data.invoices ?? [], invEditForm.date || today)} onChange={(e) => setInvEditForm({ ...invEditForm, noInv: e.target.value })} /></Field>
             <Field label={I.date}><input type="date" className="input" value={invEditForm.date} onChange={(e) => setInvEditForm({ ...invEditForm, date: e.target.value })} /></Field>
+            <Field label={I.signDate} hint={I.signDateHint}><input type="date" className="input" value={invEditForm.signDate} onChange={(e) => setInvEditForm({ ...invEditForm, signDate: e.target.value })} /></Field>
             <Field label={I.bank} hint={invCfg.banks.length === 0 ? I.bankNone : undefined}>
               <Select className="input" value={invEditForm.bankIdx} disabled={invCfg.banks.length === 0} onChange={(e) => setInvEditForm({ ...invEditForm, bankIdx: e.target.value })}>
                 <option value="">{I.bankPick}</option>
@@ -6080,6 +6198,67 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
             <Field label={I.attn}><input className="input" maxLength={80} value={invEditForm.attn} onChange={(e) => setInvEditForm({ ...invEditForm, attn: e.target.value })} /></Field>
             <Field label={S.noFakturShort}><input className="input font-mono" value={invEditForm.noFaktur} onChange={(e) => setInvEditForm({ ...invEditForm, noFaktur: e.target.value })} /></Field>
           </FormGrid>
+          {invEdit && (
+            <div className="space-y-2 border-t border-steel-200 pt-3">
+              <div className="flex items-center justify-between">
+                <p className="label">{I.nomTitle}</p>
+                {invEditHasBase && !invMoneyLocked(invEdit) && invEditLines.length > 0 && (
+                  <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setInvEditLines((ls) => [...ls, { desc: "", kategori: "Jasa", amount: "", orig: {} }])}>
+                    <Plus className="h-3.5 w-3.5" /> {S.addRow}
+                  </button>
+                )}
+              </div>
+              {invMoneyLocked(invEdit) ? (
+                <p className="text-xs text-steel-500">{I.nomLocked.replace("{a}", String(invEdit.status))}</p>
+              ) : !invEditHasBase ? (
+                <p className="text-xs text-steel-500">{I.nomNoBase}</p>
+              ) : (
+                <>
+                  {invEditLines.length > 0 ? (
+                    <div className="space-y-2">
+                      {invEditLines.map((l, idx) => (
+                        <div key={idx} className="grid grid-cols-12 items-end gap-2 rounded-xl bg-surface p-2">
+                          <div className="col-span-12 sm:col-span-5">
+                            <Field label={S.fDesc}><input className="input" maxLength={300} value={l.desc} onChange={(e) => setInvEditLine(idx, "desc", e.target.value)} /></Field>
+                          </div>
+                          <div className="col-span-5 sm:col-span-2">
+                            <Field label={S.fKategori}>
+                              <Select className="input" value={l.kategori} onChange={(e) => setInvEditLine(idx, "kategori", e.target.value)}>
+                                <option>Jasa</option>
+                                <option>Material</option>
+                              </Select>
+                            </Field>
+                          </div>
+                          <div className="col-span-5 sm:col-span-4">
+                            <Field label={I.nomAmount}><MoneyInput className="input" value={l.amount} onChange={(v) => setInvEditLine(idx, "amount", v)} /></Field>
+                          </div>
+                          <div className="col-span-2 sm:col-span-1">
+                            <button type="button" className="text-rose-600 disabled:opacity-40" aria-label={S.delRow} disabled={invEditLines.length <= 1}
+                              onClick={() => setInvEditLines((ls) => ls.filter((_, i) => i !== idx))}><Trash2 className="h-4 w-4" /></button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <FormGrid>
+                      <Field label={I.nomJasa}><MoneyInput className="input" value={invEditAgg.jasa} onChange={(v) => setInvEditAgg({ ...invEditAgg, jasa: v })} /></Field>
+                      <Field label={I.nomMaterial}><MoneyInput className="input" value={invEditAgg.material} onChange={(v) => setInvEditAgg({ ...invEditAgg, material: v })} /></Field>
+                    </FormGrid>
+                  )}
+                  {invEditMoney && (
+                    <p className="rounded-lg bg-surface px-3 py-2 text-xs text-steel-600">
+                      TOTAL {fmtRupiah(invEditMoney.total)} · DPP {fmtRupiah(invEditMoney.dpp)} · PPN {fmtRupiah(invEditMoney.ppn)}{invEdit.skdt === true ? " (SKDT)" : ""} · PPh 23 ({fmtRupiah(invEditMoney.pph)})
+                      {invEditMoney.dpApplied > 0 ? ` · ${I.nomDp} (${fmtRupiah(invEditMoney.dpApplied)})` : ""}
+                      {invEditMoney.retentionAmt > 0 ? ` · ${I.nomRet} (${fmtRupiah(invEditMoney.retentionAmt)})` : ""}
+                      {" → "}<strong className="text-navy-900">Grand {fmtRupiah(invEditMoney.grand)}</strong>
+                    </p>
+                  )}
+                  <p className="text-xs text-steel-500">{I.nomHint}</p>
+                  {invEditReapprove && <p className="text-xs font-medium text-amber-700">{I.nomReapprove}</p>}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </Modal>
 

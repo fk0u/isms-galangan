@@ -16,6 +16,7 @@ import { requireManageUsers } from "./rbac.js";
 import { permissionsFor } from "./policy.js";
 import { moduleAccessFor } from "./moduleAccess.js";
 import { registerRbacRoutes } from "./routes/rbac.js";
+import { registerInvoiceConfigRoutes } from "./routes/invoiceConfig.js";
 import { registerClosingRoutes } from "./routes/closing.js";
 import { COLLECTIONS, registerCrud } from "./routes/crud.js";
 import { registerAuditRoutes } from "./routes/audit.js";
@@ -408,6 +409,7 @@ export function buildApp(): FastifyInstance {
   registerAdminRoutes(app);
   registerUserRoutes(app);
   registerRbacRoutes(app);
+  registerInvoiceConfigRoutes(app);
   registerClosingRoutes(app);
   registerPdfRoutes(app);
   registerBoqDocRoutes(app);

@@ -1,5 +1,5 @@
 // Bulk-seed rows for POST /api/admin/seed dan npm run seed. Sumber:
-// - settings: 36 baris (halaman Pengaturan membaca semuanya; JANGAN dikurangi)
+// - settings: 37 baris (halaman Pengaturan membaca semuanya; JANGAN dikurangi)
 // - coa: apps/web/src/data/financeExcel.ts COA_EXCEL (99 akun termasuk 3-999 Historical Balancing, sama dengan FE)
 // - branches/journals/assets: sama dengan FE (financeExcel + seeds.ts)
 // - koleksi operasional: CERMIN apps/web (data/seeds.ts + data/index.ts) via
@@ -39,6 +39,7 @@ const SETTINGS: SeedRow[] = [
   S("SET-OT","OVERTIME_DIV",173,"Pembagi tarif lembur","Payroll"),
   S("SET-POKECIL","PO_KECIL_LIMIT",50000000,"Batas PO Kecil (Rp)","Procurement"),
   S("SET-APPINV","APPROVE_INVOICE",5000000,"Ambang Director invoice (Rp)","Approval"),
+  S("SET-REAPPINV","REAPPROVE_INVOICE_INCREASE",0,"Invoice naik setelah disetujui wajib disetujui ulang (1 = ya, 0 = tidak)","Approval"),
   S("SET-APPTERM","APPROVE_TERMIN",2000000,"Ambang Director termin (Rp)","Approval"),
   S("SET-APPPO","APPROVE_PO",1000000,"Ambang Director PO (Rp)","Approval"),
   S("SET-ALBUD","ALERT_BUDGET_PCT",80,"Alert serapan budget (%)","Alert"),
