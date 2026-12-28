@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { changesInvoiceMoney, invoiceMath, invoiceMoneyPatch } from "../invoiceMath.js";
 
-/* Angka dari contoh format invoice klien (revisi CTO 28 Des). Kalau rumus di
-   server bergeser satu rupiah pun, test ini jatuh. */
-const CONTOH = { jasa: 1_530_158_128, material: 1_535_089_224 };
+/* Angka sintetis dengan pecahan di setiap langkah pembulatan (DPP, PPN, PPh),
+   supaya rumus yang bergeser satu rupiah pun membuat test ini jatuh. */
+const CONTOH = { jasa: 1_250_000_123, material: 840_000_077 };
 
-describe("invoiceMath: rumus RawData sama dengan contoh invoice klien", () => {
+describe("invoiceMath: rumus RawData (TOTAL, DPP 11/12, PPN, PPh 23)", () => {
   it("TOTAL, DPP 11/12, PPN 12%, PPh 23 2% jasa, GRAND TOTAL", () => {
     const m = invoiceMath({ ...CONTOH, ppnRate: 12, pphRate: 2, skdt: false, dpApplied: 0, retentionPct: 0 });
-    expect(m.total).toBe(3_065_247_352);
-    expect(m.dpp).toBe(2_809_810_073);
-    expect(m.ppn).toBe(337_177_209);
-    expect(m.pph).toBe(30_603_163);
-    expect(m.grand).toBe(3_371_821_398);
+    expect(m.total).toBe(2_090_000_200);
+    expect(m.dpp).toBe(1_915_833_517);
+    expect(m.ppn).toBe(229_900_022);
+    expect(m.pph).toBe(25_000_002);
+    expect(m.grand).toBe(2_294_900_220);
   });
   it("SKDT: PPN 0, DPP tetap 11/12", () => {
     const m = invoiceMath({ ...CONTOH, ppnRate: 12, pphRate: 2, skdt: true, dpApplied: 0, retentionPct: 0 });
     expect(m.ppn).toBe(0);
-    expect(m.dpp).toBe(2_809_810_073);
+    expect(m.dpp).toBe(1_915_833_517);
   });
   it("tagihan tanpa PPN dari awal (ppnRate 0): DPP = TOTAL", () => {
     const m = invoiceMath({ jasa: 1000, material: 200, ppnRate: 0, pphRate: 0, skdt: false, dpApplied: 0, retentionPct: 0 });
@@ -42,14 +42,14 @@ describe("invoiceMoneyPatch", () => {
     if ("error" in r) throw new Error(r.error);
     expect(r.data.jasaTotal).toBe(CONTOH.jasa);
     expect(r.data.matTotal).toBe(CONTOH.material);
-    expect(r.data.ppnAmt).toBe(337_177_209);
-    expect(r.data.grandTotal).toBe(3_371_821_398);
+    expect(r.data.ppnAmt).toBe(229_900_022);
+    expect(r.data.grandTotal).toBe(2_294_900_220);
   });
 
   it("tanpa baris: memakai jasaTotal/matTotal", () => {
     const r = invoiceMoneyPatch(base, { ...base, jasaTotal: CONTOH.jasa, matTotal: CONTOH.material });
     if ("error" in r) throw new Error(r.error);
-    expect(r.data.amount).toBe(3_065_247_352);
+    expect(r.data.amount).toBe(2_090_000_200);
   });
 
   it("menolak invoice Lunas dan Dihapusbukukan", () => {
