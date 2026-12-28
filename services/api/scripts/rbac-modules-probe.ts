@@ -99,6 +99,33 @@ try {
   const rb = (await app.inject({ method: "GET", url: "/api/rbac", headers: await tok("developer") })).json() as { data: { baseMax: Record<string, Record<string, string>> } };
   ok("batas tabel modul: commercial SDM maks none, Proyek maks crud, viewer Proyek maks view", rb.data.baseMax.commercial?.sdm === "none" && rb.data.baseMax.commercial?.proyek === "crud" && rb.data.baseMax.viewer?.proyek === "view", JSON.stringify(rb.data.baseMax.commercial));
   for (const id of Object.values(ids)) await exec("DELETE FROM documents WHERE id = ?", [id]);
+
+  /* Laporan CTO 28 Des: rekening pembayaran kosong di form invoice untuk role
+     yang boleh menulis invoice tetapi tidak boleh membaca `settings`. Data
+     sintetis; baris asli (bila ada) dipulihkan setelahnya. */
+  const prevInv = (await q<{ data: string; updated_at: string }>("SELECT data, updated_at FROM settings WHERE id = 'SET-INVOICE'"))[0];
+  const probeCfg = { banks: [{ bank: "BANK PROBE", no: "000-PROBE-1", name: "PT Probe" }], signerName: "Probe Signer", signerTitle: "Direktur", city: "Samarinda" };
+  const probeData = JSON.stringify({ key: "INVOICE_CONFIG", value: JSON.stringify(probeCfg), label: "Probe", group: "Perusahaan" });
+  const stamp = new Date().toISOString();
+  if (prevInv) await exec("UPDATE settings SET data = ?, updated_at = ? WHERE id = 'SET-INVOICE'", [probeData, stamp]);
+  else await exec("INSERT INTO settings (id, branch, data, updated_at) VALUES ('SET-INVOICE', 'Samarinda', ?, ?)", [probeData, stamp]);
+  try {
+    /* Manager ikut: akses modul Keuangan default "crud" menaikkan invoices
+       manager jadi boleh tulis (permissionsFor), jadi endpoint terbuka juga. */
+    for (const role of ["finance", "commercial", "pajak", "direktur", "manager"]) {
+      const r = await app.inject({ method: "GET", url: "/api/invoice-config", headers: await tok(role) });
+      const cfg = r.statusCode === 200 ? (r.json() as { data: { config: typeof probeCfg } }).data.config : null;
+      ok(`${role}: rekening invoice terbaca dari /api/invoice-config`, cfg?.banks[0]?.no === "000-PROBE-1" && cfg.signerName === "Probe Signer", `${r.statusCode} ${r.body.slice(0, 160)}`);
+    }
+    for (const role of ["procurement", "gudang", "viewer"]) {
+      const r = await app.inject({ method: "GET", url: "/api/invoice-config", headers: await tok(role) });
+      ok(`${role} (tidak menulis invoice): /api/invoice-config → 403`, r.statusCode === 403, String(r.statusCode));
+    }
+    ok("finance: koleksi settings tetap tertutup (403)", (await app.inject({ method: "GET", url: "/api/settings", headers: await tok("finance") })).statusCode === 403);
+  } finally {
+    if (prevInv) await exec("UPDATE settings SET data = ?, updated_at = ? WHERE id = 'SET-INVOICE'", [prevInv.data, prevInv.updated_at]);
+    else await exec("DELETE FROM settings WHERE id = 'SET-INVOICE'");
+  }
 } finally {
   for (const id of made) await exec("DELETE FROM users WHERE id = ?", [id]);
   await app.close();
