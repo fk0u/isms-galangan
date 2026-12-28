@@ -50,7 +50,7 @@ import { useBusy } from "../../components/ui";
 import { n_fin } from "../../i18n/n_fin";
 import { isStockOut, movementProjectId, movementValue } from "../../utils/materialUsage";
 import { n_invoice } from "../../i18n/n_invoice";
-import { bankLabel, invoiceConfigOf } from "../../utils/invoiceConfig";
+import { bankLabel, invoiceConfigOf, parseInvoiceConfig, type InvoiceConfig } from "../../utils/invoiceConfig";
 import PayrollTab from "./tabs/PayrollTab";
 import RabTab from "./tabs/RabTab";
 import ExportScopeModal, { scopeToHist, type ExportScope } from "./tabs/ExportScopeModal";
@@ -983,7 +983,22 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     attn: "",
     bankIdx: "0", // urutan di setting INVOICE_CONFIG; 0 = rekening utama
   });
-  const invCfg = useMemo(() => invoiceConfigOf(data.settings), [data.settings]);
+  /* Rekening & penanda tangan invoice. Role yang boleh membaca `settings`
+     memakai data store (langsung ikut berubah setelah diedit di Pengaturan).
+     Role lain yang boleh menulis invoice (finance, commercial, ...) tidak
+     bisa membaca `settings`, jadi store-nya hanya berisi seed tanpa rekening;
+     mereka mengambil isi SET-INVOICE dari endpoint khusus (laporan CTO 28 Des). */
+  const canReadSettings = hasPermission(finUser?.permissions, "settings", "r");
+  const [invCfgRemote, setInvCfgRemote] = useState<InvoiceConfig | null>(null);
+  useEffect(() => {
+    if (canReadSettings || !canWriteInvoices || !isBackendConfigured()) return;
+    let alive = true;
+    apiFetch<{ config?: unknown }>("/api/invoice-config")
+      .then((r) => { if (alive) setInvCfgRemote(parseInvoiceConfig(r.config)); })
+      .catch(() => { /* gagal/offline: tetap pakai settings lokal */ });
+    return () => { alive = false; };
+  }, [canReadSettings, canWriteInvoices]);
+  const invCfg = useMemo(() => invCfgRemote ?? invoiceConfigOf(data.settings), [invCfgRemote, data.settings]);
   const [invLines, setInvLines] = useDraftState<InvLine[]>("isms.draft.finance.invLines", [emptyLine()]);
   const [payTarget, setPayTarget] = useState<StoreItem | null>(null);
   const [apTarget, setApTarget] = useState<StoreItem | null>(null);

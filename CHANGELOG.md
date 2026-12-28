@@ -25,6 +25,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/). Versi
   - Komponen aktivitas terkini dan stabilitas posisi urutan daftar berdasarkan waktu pembuatan (#118).
 
 ### Fixed & Changed
+- **Rekening pembayaran di form invoice:** role yang boleh membuat/mengubah invoice tapi tidak boleh membaca `settings` (finance, commercial, dst.) kini melihat daftar rekening & penanda tangan lewat `GET /api/invoice-config` (baca saja, isi SET-INVOICE saja). Pengaturan rekening tetap hanya untuk role dengan izin tulis settings.
 - **Persetujuan Gudang di Server (ADR-0018):** Validasi izin gudang dan otorisasi mutasi stok ditegakkan di sisi API (#116).
 - **Guard Validasi Server:** Pengetatan validasi server untuk WBS, peran PM, dan transfer material (#117).
 - **Hardening Keamanan & Data:** Perbaikan temuan review audit data pada modul pengadaan & keuangan (#115).
