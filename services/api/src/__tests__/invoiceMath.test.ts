@@ -59,6 +59,12 @@ describe("invoiceMoneyPatch", () => {
     }
   });
 
+  it("tagihan tanpa dasar jasa/material dibiarkan apa adanya", () => {
+    const legacy = { amount: 100 };
+    const r = invoiceMoneyPatch(legacy, { amount: 200 });
+    expect("data" in r && r.data.amount).toBe(200);
+  });
+
   it("menolak nilai negatif, uraian kosong, dan total 0", () => {
     expect("error" in invoiceMoneyPatch(base, { ...base, jasaTotal: -1, matTotal: 0 })).toBe(true);
     expect("error" in invoiceMoneyPatch(base, { ...base, lines: [{ desc: "", kategori: "Jasa", amount: 10 }] })).toBe(true);

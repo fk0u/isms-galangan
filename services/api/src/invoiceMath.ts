@@ -81,6 +81,12 @@ export function invoiceMath(i: {
   return { jasa, material, total, dpp, ppn, pph, dpApplied, retentionAmt, grand };
 }
 
+/** Baris punya dasar hitung: rincian, atau nilai jasa/material. */
+function hasBase(d: Data): boolean {
+  if (Array.isArray(d.lines) && d.lines.length > 0) return true;
+  return (Number(d.jasaTotal) || 0) > 0 || (Number(d.matTotal) || 0) > 0;
+}
+
 /** true bila payload PATCH benar-benar MENGUBAH nominal invoice.
  *  Dibandingkan nilainya, bukan sekadar ada kuncinya: sinkron offline di FE
  *  mem-PATCH baris utuh, jadi kunci nominal selalu ikut terkirim walau tidak
@@ -107,6 +113,12 @@ export function invoiceMoneyPatch(
   if (INVOICE_LOCKED_STATUS.has(status)) {
     return { status: 409, error: `Nominal invoice ${status} tidak bisa diubah` };
   }
+
+  /* Tagihan tanpa dasar jasa/material - sebelum maupun sesudah - (tagihan
+     retensi hasil rilis, baris impor yang hanya punya `amount`) tidak punya
+     rumus pajak untuk dihitung ulang; nominalnya dibiarkan seperti dulu.
+     Form Ubah invoice memang tidak menawarkan edit nominal untuk baris ini. */
+  if (!hasBase(before) && !hasBase(merged)) return { data: merged };
 
   let jasa: number;
   let material: number;
