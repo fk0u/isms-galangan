@@ -59,6 +59,47 @@ export function sbInvoiceMath(i: SbInvoiceInput): SbInvoiceMath {
   return { jasa, material, total, dpp, ppn, pph, ppnJasa, dpApplied, retentionAmt, grand };
 }
 
+/** Tarif tersimpan di baris invoice: 0 itu sah (tagihan tanpa PPN), hanya kosong yang memakai default. */
+function storedRate(v: unknown, fallback: number): number {
+  if (v === undefined || v === null || String(v).trim() === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : fallback;
+}
+
+/**
+ * Hitung ulang nominal invoice yang SUDAH ADA dengan jasa/material baru
+ * (form "Ubah invoice", revisi CTO 28 Des). Tarif PPN/PPh, SKDT, potongan DP
+ * dan retensi diambil dari baris invoice itu sendiri, bukan dari setting saat
+ * ini, supaya invoice lama tidak berganti tarif diam-diam.
+ *
+ * WAJIB sama dengan invoiceMoneyPatch() di services/api/src/invoiceMath.ts -
+ * server menghitung ulang dengan rumus yang sama dan angkanya yang disimpan.
+ * Dua pengecualian dari sbInvoiceMath(): tagihan tanpa PPN dari awal
+ * (ppnRate 0 tanpa SKDT, mis. sewa dock) memakai DPP = TOTAL, dan retensi
+ * nominal invoice impor (tanpa persen) dipertahankan apa adanya.
+ */
+export function invoiceRecalc(inv: Record<string, unknown>, jasaIn: number, materialIn: number): SbInvoiceMath {
+  const skdt = inv.skdt === true;
+  const ppnRateRaw = storedRate(inv.ppnRate, PPN_INVOICE_DEFAULT);
+  const pphRate = storedRate(inv.pphRate, PPH_JASA_DEFAULT);
+  const jasa = Math.max(0, Number(jasaIn) || 0);
+  const material = Math.max(0, Number(materialIn) || 0);
+  const total = jasa + material;
+  const noPpn = !skdt && ppnRateRaw === 0;
+  const dpp = noPpn ? total : Math.round(total * DPP_FACTOR);
+  const ppnRate = skdt ? 0 : ppnRateRaw;
+  const ppn = Math.round((dpp * ppnRate) / 100);
+  const pph = Math.round((jasa * pphRate) / 100);
+  const dpApplied = Math.max(0, Math.round(Number(inv.dpApplied) || 0));
+  const pctBlank = inv.retentionPct === undefined || inv.retentionPct === null || String(inv.retentionPct).trim() === "";
+  const retentionAmt = pctBlank && Number(inv.retentionAmt) > 0
+    ? Math.round(Number(inv.retentionAmt))
+    : Math.round((total * storedRate(inv.retentionPct, 0)) / 100);
+  const grand = total + ppn - pph - dpApplied - retentionAmt;
+  const ppnJasa = Math.round(((noPpn ? jasa : Math.round(jasa * DPP_FACTOR)) * ppnRate) / 100);
+  return { jasa, material, total, dpp, ppn, pph, ppnJasa, dpApplied, retentionAmt, grand };
+}
+
 /** Max sekuens dari daftar nomor dokumen: parse grup digit re, kembalikan max atau 0. */
 export function maxSeq(docNos: string[], re: RegExp): number {
   let max = 0;

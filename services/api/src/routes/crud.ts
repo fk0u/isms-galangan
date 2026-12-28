@@ -27,6 +27,7 @@ import { checklistHook } from "../scoring.js";
 import { changeOrderDeleteError, changeOrderGuardError, normalizeNewChangeOrder } from "../changeOrders.js";
 import { inventoryConversionError } from "../inventoryConversion.js";
 import { isSeedImportRequest } from "../rateLimit.js";
+import { changesInvoiceMoney, invoiceMoneyPatch } from "../invoiceMath.js";
 
 // Cabang default sistem ISMS (ADR-0003 Jalur A: Satu cabang aktif Samarinda)
 export const DEFAULT_BRANCH = "Samarinda";
@@ -711,6 +712,14 @@ export function registerCrud(app: FastifyInstance, table: string): void {
        nilai kosong/null (kolom opsional boleh kosong), jadi tanpa baris ini
        PATCH {vessel:""} pada sebuah proyek lolos begitu saja dan barisnya
        jadi tidak valid - padahal POST kekotak yang sama ditolak 422. */
+    /* Revisi CTO 28 Des: nominal invoice boleh diubah dari form "Ubah invoice",
+       tapi hanya sebelum Lunas/Dihapusbukukan, dan pajak + total selalu dihitung
+       ulang server dari jasa/material (invoiceMath.ts), bukan dari kiriman browser. */
+    if (table === "invoices" && changesInvoiceMoney(oldData, parsed.data.data as Record<string, unknown> | undefined)) {
+      const money = invoiceMoneyPatch(oldData, merged as Record<string, unknown>);
+      if ("error" in money) return reply.status(money.status).send(fail(money.error, money.status === 409 ? "LOCKED" : "UNPROCESSABLE"));
+      merged = money.data as typeof merged;
+    }
     const domainError = assertDomain(table, merged);
     if (domainError) return reply.status(422).send(fail(domainError, "UNPROCESSABLE"));
     const markerPatch = archiveMarkerError(table, oldData, parsed.data.data);
