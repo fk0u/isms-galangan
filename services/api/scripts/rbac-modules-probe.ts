@@ -110,12 +110,14 @@ try {
   if (prevInv) await exec("UPDATE settings SET data = ?, updated_at = ? WHERE id = 'SET-INVOICE'", [probeData, stamp]);
   else await exec("INSERT INTO settings (id, branch, data, updated_at) VALUES ('SET-INVOICE', 'Samarinda', ?, ?)", [probeData, stamp]);
   try {
-    for (const role of ["finance", "commercial", "pajak", "direktur"]) {
+    /* Manager ikut: akses modul Keuangan default "crud" menaikkan invoices
+       manager jadi boleh tulis (permissionsFor), jadi endpoint terbuka juga. */
+    for (const role of ["finance", "commercial", "pajak", "direktur", "manager"]) {
       const r = await app.inject({ method: "GET", url: "/api/invoice-config", headers: await tok(role) });
       const cfg = r.statusCode === 200 ? (r.json() as { data: { config: typeof probeCfg } }).data.config : null;
       ok(`${role}: rekening invoice terbaca dari /api/invoice-config`, cfg?.banks[0]?.no === "000-PROBE-1" && cfg.signerName === "Probe Signer", `${r.statusCode} ${r.body.slice(0, 160)}`);
     }
-    for (const role of ["procurement", "gudang", "viewer", "manager"]) {
+    for (const role of ["procurement", "gudang", "viewer"]) {
       const r = await app.inject({ method: "GET", url: "/api/invoice-config", headers: await tok(role) });
       ok(`${role} (tidak menulis invoice): /api/invoice-config → 403`, r.statusCode === 403, String(r.statusCode));
     }
