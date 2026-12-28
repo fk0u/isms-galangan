@@ -27,6 +27,7 @@ import { checklistHook } from "../scoring.js";
 import { changeOrderDeleteError, changeOrderGuardError, normalizeNewChangeOrder } from "../changeOrders.js";
 import { inventoryConversionError } from "../inventoryConversion.js";
 import { isSeedImportRequest } from "../rateLimit.js";
+import { changesInvoiceMoney, invoiceMoneyPatch } from "../invoiceMath.js";
 
 // Cabang default sistem ISMS (ADR-0003 Jalur A: Satu cabang aktif Samarinda)
 export const DEFAULT_BRANCH = "Samarinda";
@@ -35,6 +36,20 @@ const REQUIRED_AUDIT_TABLES = new Set([
   "invoices", "payables", "journals", "payroll", "users", "settings", "coa", "purchaseOrders",
 ]);
 const GLOBAL_BRANCH_COLLECTIONS = new Set(["settings", "coa", "branches"]);
+
+/** Setting REAPPROVE_INVOICE_INCREASE (SET-REAPPINV): 1 = nominal invoice yang
+ *  naik setelah disetujui harus disetujui ulang. Baris tidak ada, rusak, atau
+ *  bernilai 0 berarti mati - perilaku lama. */
+async function invoiceReapproveSetting(): Promise<boolean> {
+  const rows = await q<{ data: unknown }>("SELECT data FROM settings WHERE id = ?", ["SET-REAPPINV"]);
+  try {
+    const raw = rows[0]?.data;
+    const d = (typeof raw === "string" ? JSON.parse(raw) : raw) as { value?: unknown } | null;
+    return Number(d?.value) === 1;
+  } catch {
+    return false;
+  }
+}
 
 /** Baris berubah di antara baca dan tulis (F4-01). */
 class StaleWriteError extends Error {}
@@ -711,6 +726,16 @@ export function registerCrud(app: FastifyInstance, table: string): void {
        nilai kosong/null (kolom opsional boleh kosong), jadi tanpa baris ini
        PATCH {vessel:""} pada sebuah proyek lolos begitu saja dan barisnya
        jadi tidak valid - padahal POST kekotak yang sama ditolak 422. */
+    /* Revisi CTO 28 Des: nominal invoice boleh diubah dari form "Ubah invoice",
+       tapi hanya sebelum Lunas/Dihapusbukukan, dan pajak + total selalu dihitung
+       ulang server dari jasa/material (invoiceMath.ts), bukan dari kiriman browser. */
+    if (table === "invoices" && changesInvoiceMoney(oldData, parsed.data.data as Record<string, unknown> | undefined)) {
+      const money = invoiceMoneyPatch(oldData, merged as Record<string, unknown>, {
+        reapproveOnIncrease: await invoiceReapproveSetting(),
+      });
+      if ("error" in money) return reply.status(money.status).send(fail(money.error, money.status === 409 ? "LOCKED" : "UNPROCESSABLE"));
+      merged = money.data as typeof merged;
+    }
     const domainError = assertDomain(table, merged);
     if (domainError) return reply.status(422).send(fail(domainError, "UNPROCESSABLE"));
     const markerPatch = archiveMarkerError(table, oldData, parsed.data.data);
