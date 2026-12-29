@@ -1459,7 +1459,8 @@ export default function Procurement() {
               const created = await add("inventory", {
                 name: rl.name.trim(), category: "Lainnya", unit: rl.unit || "pcs", stock: 0, minStock: 0,
                 cost: Number(recvPo.qty || 0) > 0 ? Math.round(poAmount / Number(recvPo.qty)) : poAmount,
-                matType: "habis-pakai", sku: "", warehouse: "", rack: "", bin: "", batches: [], reserved: [],
+                /* skuAuto: server memberi kode material lanjutan (revisi CTO 29 Des). */
+                matType: "habis-pakai", sku: "", skuAuto: true, warehouse: "", rack: "", bin: "", batches: [], reserved: [],
               }, { action: "menambah item katalog dari PO Kecil", target: String(recvPo.id), module: "Procurement" });
               boundItemId = String(created.id);
             }
@@ -2929,12 +2930,15 @@ const sparkVendors = useMemo(() => {
           <FormGrid>
             {smallForm.tujuan === "kapal" ? (
               <>
+                {/* Lebar penuh: kode proyek panjang (PRJ-INV-SB-2026-064-1) memotong nama kapal. */}
+                <div className="sm:col-span-2">
                 <Field label={S.proyekBudget} required error={smallErr.project}>
                   <Select className="input" value={smallForm.project} onChange={(e) => { setSmallErr((x) => ({ ...x, project: "", vessel: "" })); setSmallForm({ ...smallForm, project: e.target.value, vessel: smallForm.vessel || String(data.projects.find((p) => p.id === e.target.value)?.vessel ?? "") }); }}>
                     <option value="">{S.optPilihProyek}</option>
                     {data.projects.map((p) => <option key={p.id} value={p.id}>{p.id} - {p.vessel}</option>)}
                   </Select>
                 </Field>
+                </div>
                 <Field label={S.fUtk} hint={S.hintUtkContoh} required error={smallErr.vessel}>
                   <input className="input" value={smallForm.vessel} onChange={(e) => { setSmallErr((e) => ({ ...e, vessel: "" })); setSmallForm({ ...smallForm, vessel: e.target.value }); }} placeholder={S.phUtk} />
                 </Field>

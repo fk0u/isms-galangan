@@ -169,3 +169,31 @@ export function sbSplitIncludePpn(totalIncl: number, ppnRate = 12): { dpp: numbe
   const dpp = Math.round((t * 100) / (100 + ppnRate));
   return { dpp, ppn: t - dpp };
 }
+
+/* Kategori baris invoice dari uraiannya (revisi CTO 29 Des).
+ *
+ * PPh 23 dihitung dari baris berkategori Jasa saja. Form memberi kategori
+ * default Jasa, dan kategori tidak tampil di PDF maupun detail invoice, jadi
+ * baris "Rincian Biaya Material ..." yang lupa diganti ikut terhitung jasa dan
+ * PPh-nya membengkak (laporan CTO 29 Des: PPh tercetak 2% x TOTAL).
+ *
+ * Tebakan dari kata di uraian: "jasa" menang (mis. "Jasa pasang material"
+ * tetap Jasa), lalu "material"/"bahan" = Material. Tanpa kata kunci: null,
+ * kategori dibiarkan seperti pilihan pengguna. */
+export type InvoiceLineKategori = "Jasa" | "Material";
+
+export function guessLineKategori(desc: string): InvoiceLineKategori | null {
+  const d = desc.toLowerCase();
+  if (/\bjasa\b/.test(d)) return "Jasa";
+  if (/\b(material|bahan)\b/.test(d)) return "Material";
+  return null;
+}
+
+/** Baris yang uraiannya menyebut material tapi kategorinya Jasa (atau
+ *  sebaliknya). Dipakai untuk konfirmasi sebelum invoice disimpan. */
+export function mismatchedKategoriLines<T extends { desc: string; kategori?: string }>(lines: T[]): T[] {
+  return lines.filter((l) => {
+    const g = guessLineKategori(l.desc);
+    return g !== null && g !== ((l.kategori || "Jasa") === "Material" ? "Material" : "Jasa");
+  });
+}

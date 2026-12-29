@@ -42,6 +42,8 @@ interface Props {
   warehouses: string[];
   photoInputRef: RefObject<HTMLInputElement | null>;
   uploadingPhoto: boolean;
+  /** Keterangan di bawah SKU saat kode diisi otomatis (revisi CTO 29 Des). */
+  skuHint?: string;
   onFieldChange: (key: keyof MaterialFormValues, value: string | boolean) => void;
   onClose: () => void;
   onSave: () => Promise<void>;
@@ -90,6 +92,7 @@ export default function CatalogMaterialForm({
   warehouses: _warehouses,
   photoInputRef,
   uploadingPhoto,
+  skuHint,
   onFieldChange,
   onClose,
   onSave,
@@ -144,7 +147,7 @@ export default function CatalogMaterialForm({
               <Field label={S.nameLbl}>
                 <input className="input" value={form.name} onChange={(event) => onFieldChange("name", event.target.value)} placeholder={S.phName} autoFocus />
               </Field>
-              <Field label={S.skuLbl}>
+              <Field label={S.skuLbl} hint={skuHint}>
                 <input className="input font-mono" value={form.sku} onChange={(event) => onFieldChange("sku", event.target.value)} placeholder={S.phSku} />
               </Field>
               <Field label={S.catLbl}>

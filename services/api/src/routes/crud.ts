@@ -26,6 +26,7 @@ import { cacheGeneration, cacheGet, cachePut } from "../listCache.js";
 import { checklistHook } from "../scoring.js";
 import { changeOrderDeleteError, changeOrderGuardError, normalizeNewChangeOrder } from "../changeOrders.js";
 import { inventoryConversionError } from "../inventoryConversion.js";
+import { allocateInventorySku, withSkuLock } from "../inventorySku.js";
 import { isSeedImportRequest } from "../rateLimit.js";
 import { changesInvoiceMoney, invoiceMoneyPatch } from "../invoiceMath.js";
 
@@ -638,6 +639,10 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     const drydockDateValidation = table === "dockSlots" ? drydockDateError(rowData) : null;
     if (drydockDateValidation) return reply.status(422).send(fail(drydockDateValidation, "UNPROCESSABLE"));
     if (table === "dockSlots") rowData = normalizeDrydockOffsets(rowData);
+    /* Revisi CTO 29 Des: SKU otomatis. `skuAuto` hanya penanda dari form,
+       tidak disimpan; nomornya dialokasikan ulang tepat sebelum INSERT. */
+    const skuAuto = table === "inventory" && rowData.skuAuto === true;
+    if (table === "inventory") delete rowData.skuAuto;
     if (table === "inventory") {
       if (!isSeedImport) {
         const conversionError = inventoryConversionError(rowData);
@@ -668,6 +673,11 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     if (table === "dockSlots") {
       const overlapError = await persistDrydockWithOverlap(rowData, branch, null, persist);
       if (overlapError) return reply.status(409).send(fail(overlapError, "CONFLICT"));
+    } else if (skuAuto) {
+      await withSkuLock(async () => {
+        rowData.sku = await allocateInventorySku();
+        await persist();
+      });
     } else {
       await persist();
     }

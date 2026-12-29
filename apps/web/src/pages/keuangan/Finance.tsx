@@ -67,7 +67,7 @@ import { createdAtOf, lastTouchedAt } from "../../utils/timestamps";
 import { getSetting } from "../../utils/settings";
 import { useDraftState } from "../../utils/draft";
 import { sameName } from "../../utils/names";
-import { nextInvoiceNumber, sbInvoiceMath, invoiceRecalc, maxSeq, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT, DPP_FACTOR } from "../../utils/sb";
+import { nextInvoiceNumber, sbInvoiceMath, invoiceRecalc, maxSeq, guessLineKategori, mismatchedKategoriLines, PPN_INVOICE_DEFAULT, PPH_JASA_DEFAULT, DPP_FACTOR } from "../../utils/sb";
 import { exportExcel, exportExcelSheets, styledRow } from "../../utils/export";
 import { buildFinancialFormatSheets, fmtPeriodeLaporan, periodStartOf } from "../../data/financialWorkbookBuilder";
 import { durasiJam, parseJam } from "../../utils/time24";
@@ -350,6 +350,8 @@ interface InvLine {
   rate: string;
   hours: string;
   kategori: string; // "Jasa" | "Material" - split RawData CONTOH INVOICE
+  /** true setelah pengguna memilih kategori sendiri; sejak itu uraian tidak lagi menebak kategori. */
+  kategoriManual?: boolean;
 }
 
 const invNext = (s: string): string[] => INV_NEXT[s] ?? [];
@@ -1344,7 +1346,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
   /* Edit nominal (revisi CTO 28 Des): baris rincian bila invoice punya `lines`,
      kalau tidak nilai jasa/material agregat (invoice impor). Nilai disimpan
      sebagai digit mentah dari MoneyInput. */
-  const [invEditLines, setInvEditLines] = useState<Array<{ desc: string; kategori: string; amount: string; orig: Record<string, unknown> }>>([]);
+  const [invEditLines, setInvEditLines] = useState<Array<{ desc: string; kategori: string; amount: string; orig: Record<string, unknown>; kategoriManual?: boolean }>>([]);
   const [invEditAgg, setInvEditAgg] = useState({ jasa: "", material: "" });
   /* Hapus invoice (belum ada di modul ini sama sekali). */
   const [delInvoice, setDelInvoice] = useState<StoreItem | null>(null);
@@ -2099,8 +2101,23 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
 
   const setInv = (k: string, v: string) => setInvForm((f) => ({ ...f, [k]: v }));
   const setProofField = (k: string, v: string) => setProof((f) => ({ ...f, [k]: v }));
-  const setLine = (idx: number, k: keyof InvLine, v: string) =>
-    setInvLines((ls) => ls.map((l, i) => (i === idx ? { ...l, [k]: v } : l)));
+  /* Revisi CTO 29 Des: kategori mengikuti uraian ("Rincian Biaya Material ..."
+     = Material) sampai pengguna memilih kategori sendiri, supaya baris material
+     tidak ikut kena PPh 23 karena default Jasa lupa diganti. */
+  const setLine = (idx: number, k: "desc" | "qty" | "unit" | "price" | "rate" | "hours" | "kategori", v: string) =>
+    setInvLines((ls) => ls.map((l, i) => {
+      if (i !== idx) return l;
+      if (k === "kategori") return { ...l, kategori: v, kategoriManual: true };
+      if (k === "desc" && !l.kategoriManual) return { ...l, desc: v, kategori: guessLineKategori(v) ?? l.kategori };
+      return { ...l, [k]: v };
+    }));
+  /** Konfirmasi bila ada baris yang kategorinya bertentangan dengan uraiannya. */
+  const confirmLineKategori = (lines: Array<{ desc: string; kategori?: string }>): boolean => {
+    const bad = mismatchedKategoriLines(lines.map((l) => ({ desc: l.desc.trim(), kategori: l.kategori })));
+    if (bad.length === 0) return true;
+    const list = bad.map((l) => I.katMismatchLine.replace("{a}", l.desc.slice(0, 80)).replace("{b}", (l.kategori || "Jasa") === "Material" ? "Material" : "Jasa")).join("\n");
+    return window.confirm(I.katMismatch.replace("{a}", list));
+  };
 
   const saveInvoice = async () => {
     const proj = projectById[invForm.project];
@@ -2112,6 +2129,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     if (noInvTaken(noInv)) { toast(I.noInvUsed.replace("{a}", noInv), "info"); return; }
     // Notulen 26 Okt: invoice tidak perlu referensi
     const validLines = invLines.filter((l) => l.desc.trim() && lineAmount(l, isTMForm) > 0);
+    if (!isTMForm && !confirmLineKategori(validLines)) return;
     if (validLines.length === 0) { toast(S.minOneLine, "info"); return; }
     if (invForm.nsfp.trim() && (data.invoices ?? []).some((i) => String(i.nsfp ?? "") === invForm.nsfp.trim())) { toast(S.nsfpUsed, "info"); return; }
     if (invForm.noFaktur.trim() && (data.invoices ?? []).some((i) => String(i.noFaktur ?? "") === invForm.noFaktur.trim())) { toast(S.fakturUsed, "info"); return; }
@@ -2530,7 +2548,12 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
     && invEditHasBase && !invMoneyLocked(invEdit) && invEditMoneyChanged()
     && invEditMoney.grand > invNeto(invEdit);
   const setInvEditLine = (idx: number, k: "desc" | "kategori" | "amount", v: string) =>
-    setInvEditLines((ls) => ls.map((l, i) => (i === idx ? { ...l, [k]: v } : l)));
+    setInvEditLines((ls) => ls.map((l, i) => {
+      if (i !== idx) return l;
+      if (k === "kategori") return { ...l, kategori: v, kategoriManual: true };
+      if (k === "desc" && !l.kategoriManual) return { ...l, desc: v, kategori: guessLineKategori(v) ?? l.kategori };
+      return { ...l, [k]: v };
+    }));
   // --- Piutang: ubah invoice belum lunas ---
   const saveInvEdit = async () => {
     if (!invEdit) return;
@@ -2544,6 +2567,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
        total di sini hanya pratinjau: server menghitung ulang dan angkanya
        yang disimpan (invoiceMath.ts). */
     const moneyChanged = invEditHasBase && !invMoneyLocked(invEdit) && invEditMoneyChanged();
+    if (invEditHasBase && !invMoneyLocked(invEdit) && invEditLines.length > 0 && !confirmLineKategori(invEditLines)) return;
     let moneyPatch: Record<string, unknown> = {};
     if (moneyChanged && invEditMoney) {
       if (invEditLines.length > 0 && invEditLines.some((l) => l.desc.trim() === "" || l.amount === "")) { toast(I.nomLineInvalid, "info"); return; }
@@ -6403,6 +6427,7 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                     <>
                       <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.invTotalAll}</dt><dd className="text-right font-medium text-navy-900">{fmtRupiah(jasa + num(invDetail.matTotal))}</dd></div>
                       <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.invTotalJasa}</dt><dd className="text-right font-medium text-navy-900">{fmtRupiah(jasa)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{I.totalMaterial}</dt><dd className="text-right font-medium text-navy-900">{fmtRupiah(num(invDetail.matTotal))}</dd></div>
                       <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.invPphJasa}</dt><dd className="text-right font-medium text-navy-900">{fmtRupiah(num(invDetail.pphAmt))}</dd></div>
                       <div className="flex justify-between gap-4"><dt className="shrink-0 text-steel-500">{S.invPpnJasa}</dt><dd className="text-right font-medium text-navy-900">{fmtRupiah(ppnJasa)}</dd></div>
                     </>
@@ -6420,18 +6445,23 @@ const { data, add, update, remove, log, branch, inBranch, sessionGeneration, isS
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-steel-500">{S.detLines.replace("{n}", String(lines.length))}</p>
                 <div className="overflow-x-auto">
                   <table className="w-full">
-                    <thead className="bg-surface sticky top-0 z-10"><tr><th className="th">{S.colUraian}</th><th className="th">{S.detAmount}</th></tr></thead>
+                    <thead className="bg-surface sticky top-0 z-10"><tr><th className="th">{S.colUraian}</th><th className="th">{I.colKategori}</th><th className="th">{S.detAmount}</th></tr></thead>
                     <tbody className="divide-y divide-steel-100">
                       {lines.map((l: unknown, i: number) => {
                         const r = l as Record<string, unknown>;
+                        /* Kategori tampil supaya baris material yang tersimpan sebagai
+                           Jasa (ikut kena PPh 23) kelihatan sebelum invoice dicetak. */
+                        const kat = String(r.kategori ?? "Jasa") === "Material" ? "Material" : "Jasa";
+                        const salah = mismatchedKategoriLines([{ desc: String(r.desc ?? ""), kategori: kat }]).length > 0;
                         return (
                           <tr key={i}>
                             <td className="td font-medium text-navy-900">{String(r.desc ?? "-")}</td>
+                            <td className={`td ${salah ? "font-semibold text-amber-700" : "text-steel-600"}`}>{kat}</td>
                             <td className="td font-semibold">{fmtRupiah(num(r.amount ?? num(r.qty) * num(r.price)))}</td>
                           </tr>
                         );
                       })}
-                      {lines.length === 0 && <tr><td colSpan={2} className="td text-center text-steel-400">-</td></tr>}
+                      {lines.length === 0 && <tr><td colSpan={3} className="td text-center text-steel-400">-</td></tr>}
                     </tbody>
                   </table>
                 </div>

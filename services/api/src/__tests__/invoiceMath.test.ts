@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesInvoiceMoney, invoiceMath, invoiceMoneyPatch } from "../invoiceMath.js";
+import { changesInvoiceMoney, guessLineKategori, invoiceMath, invoiceMoneyPatch } from "../invoiceMath.js";
 
 /* Angka sintetis dengan pecahan di setiap langkah pembulatan (DPP, PPN, PPh),
    supaya rumus yang bergeser satu rupiah pun membuat test ini jatuh. */
@@ -112,5 +112,32 @@ describe("persetujuan ulang (setting REAPPROVE_INVOICE_INCREASE)", () => {
     const draft = { ...approved, status: "Draft" };
     const naik = invoiceMoneyPatch(draft, { ...draft, jasaTotal: 2_000_000 }, { reapproveOnIncrease: true });
     expect("data" in naik && naik.data.status).toBe("Draft");
+  });
+});
+
+describe("revisi CTO 29 Des: PPh 23 hanya dari baris Jasa", () => {
+  const baseDraft = { status: "Draft", ppnRate: 12, pphRate: 2, skdt: false, dpApplied: 0, retentionPct: 0, jasaTotal: 1, matTotal: 0, grandTotal: 1 };
+  it("baris material berkategori Material: PPh dari jasa saja (angka sintetis)", () => {
+    const lines = [
+      { desc: "Rincian Biaya Jasa Docking & Repair BG CONTOH 01", kategori: "Jasa", amount: 100_000_123 },
+      { desc: "Rincian Biaya Material Docking & Repair BG CONTOH 01", kategori: "Material", amount: 80_000_077 },
+    ];
+    const r = invoiceMoneyPatch(baseDraft, { ...baseDraft, lines });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.data.jasaTotal).toBe(100_000_123);
+    expect(r.data.matTotal).toBe(80_000_077);
+    expect(r.data.dpp).toBe(165_000_183);
+    expect(r.data.ppnAmt).toBe(19_800_022);
+    expect(r.data.pphAmt).toBe(2_000_002);
+    expect(r.data.grandTotal).toBe(197_800_220);
+    // Bug yang dilaporkan: baris material tersimpan Jasa -> PPh 2% x TOTAL.
+    const salah = invoiceMoneyPatch(baseDraft, { ...baseDraft, lines: lines.map((l) => ({ ...l, kategori: "Jasa" })) });
+    if ("error" in salah) throw new Error(salah.error);
+    expect(salah.data.pphAmt).toBe(3_600_004);
+  });
+  it("guessLineKategori: jasa menang, material/bahan = Material, lainnya null", () => {
+    expect(guessLineKategori("Rincian Biaya Material Docking")).toBe("Material");
+    expect(guessLineKategori("Jasa pasang material")).toBe("Jasa");
+    expect(guessLineKategori("Docking & Repair")).toBeNull();
   });
 });
