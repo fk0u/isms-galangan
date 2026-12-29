@@ -81,6 +81,18 @@ export function invoiceMath(i: {
   return { jasa, material, total, dpp, ppn, pph, dpApplied, retentionAmt, grand };
 }
 
+/** Tebak kategori baris dari uraiannya (revisi CTO 29 Des). WAJIB sama dengan
+ *  guessLineKategori() di apps/web/src/utils/sb.ts: kata "jasa" menang, lalu
+ *  "material"/"bahan" = Material, selain itu null (pilihan pengguna dipakai).
+ *  Server tidak memakainya untuk menghitung - hanya untuk laporan baris yang
+ *  kategorinya bertentangan dengan uraian (scripts/audit-invoice-kategori.ts). */
+export function guessLineKategori(desc: string): "Jasa" | "Material" | null {
+  const d = desc.toLowerCase();
+  if (/\bjasa\b/.test(d)) return "Jasa";
+  if (/\b(material|bahan)\b/.test(d)) return "Material";
+  return null;
+}
+
 /** Baris punya dasar hitung: rincian, atau nilai jasa/material. */
 function hasBase(d: Data): boolean {
   if (Array.isArray(d.lines) && d.lines.length > 0) return true;
