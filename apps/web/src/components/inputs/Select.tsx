@@ -144,7 +144,7 @@ export function Select({ children, value, onChange, className = "", disabled, id
         aria-required={required || undefined}
         aria-invalid={ariaInvalid}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
-        title={title}
+        title={title ?? (selected && selected.label.length > 24 ? selected.label : undefined)}
         disabled={disabled}
         style={style}
         onClick={() => (open ? setOpen(false) : openList())}
@@ -173,7 +173,9 @@ export function Select({ children, value, onChange, className = "", disabled, id
               onMouseEnter={() => setActive(i)}
               className={`flex items-center justify-between gap-2 px-3 py-2 ${o.disabled ? "cursor-not-allowed text-steel-300" : "cursor-pointer"} ${i === active && !o.disabled ? "bg-ocean-50 text-navy-900" : "text-steel-700"}`}
             >
-              <span className="min-w-0 truncate">{o.label}</span>
+              {/* Revisi CTO 29 Des: opsi panjang (kode proyek + nama kapal) dibungkus
+                  ke baris berikut, bukan dipotong "...", supaya nama kapal terbaca. */}
+              <span className="min-w-0 break-words">{o.label}</span>
               {o.value === current && <Check aria-hidden className="h-4 w-4 shrink-0 text-ocean-600" />}
             </li>
           ))}
