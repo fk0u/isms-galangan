@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSetting } from "../../utils/settings";
+import { nextSku } from "../../utils/sku";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Plus,
@@ -466,6 +467,19 @@ export default function Inventory() {
   const [materialFormStep, setMaterialFormStep] = useState(0);
   const [conversionEdited, setConversionEdited] = useState(false);
   const [editing, setEditing] = useState<StoreItem | null>(null);
+  /* Revisi CTO 29 Des: SKU (= kode material) otomatis lanjut dari kode terakhir.
+     skuAutoRef menyimpan nilai yang diisi otomatis; selama isian SKU sama dengan
+     nilai itu, server yang mengalokasikan nomor final saat simpan (anti-bentrok). */
+  const suggestedSku = useMemo(() => nextSku(data.inventory.map((i) => String(i.sku ?? ""))), [data.inventory]);
+  const skuAutoRef = useRef("");
+  useEffect(() => {
+    if (!showAdd || editing) return;
+    setForm((f) => {
+      if (f.sku.trim() !== "" && f.sku !== skuAutoRef.current) return f;
+      skuAutoRef.current = suggestedSku;
+      return f.sku === suggestedSku ? f : { ...f, sku: suggestedSku };
+    });
+  }, [showAdd, editing, suggestedSku]);
   const [detail, setDetail] = useState<StoreItem | null>(null);
   // Hapus item via ConfirmModal + daftar pemakai (blokir bila dipakai mutasi/PO).
   const [delInv, setDelInv] = useState<StoreItem | null>(null);
@@ -507,6 +521,7 @@ export default function Inventory() {
   const [showOpname, setShowOpname] = useState(false);
   const [opItem, setOpItem] = useState("");
   const [opCount, setOpCount] = useState("");
+  const [opReason, setOpReason] = useState("");
   const [showTransfer, setShowTransfer] = useState(false);
   const [trItem, setTrItem] = useState("");
   const [trQty, setTrQty] = useState("");
@@ -1479,9 +1494,11 @@ if (k === "mattype") return matTypeOf(i);
       }
     } else {
       const batch = form.batch.trim();
+      const skuAuto = skuAutoRef.current !== "" && form.sku.trim() === skuAutoRef.current;
       try {
         const created = await add("inventory", {
           name: form.name.trim(), category: form.category, sku: form.sku.trim(),
+          ...(skuAuto ? { skuAuto: true } : {}),
           warehouse: "", rack: "", bin: "", location: "",
           stock: 0, minStock: numMin, unit: form.unit,
           cost: numCost, volume: volume || 0, batch,
@@ -1490,7 +1507,7 @@ if (k === "mattype") return matTypeOf(i);
           batches: [],
           reserved: [],
         }, { action: "mendaftarkan material", module: "Inventori" });
-        toast(S.materialAdded.replace("{n}", created.id));
+        toast(S.materialAdded.replace("{n}", `${created.id} · ${String(created.sku ?? "")}`));
       } catch (e) {
         toast(e instanceof Error ? e.message : S.saveFail, "info");
         return;
@@ -1967,21 +1984,24 @@ if (k === "mattype") return matTypeOf(i);
       const ok = window.confirm(S.opConfirmBig.replace("{a}", selisih > 0 ? "+" : "").replace("{b}", String(selisih)).replace("{n}", String(Number(opTarget.stock))));
       if (!ok) return;
     }
+    const reason = opReason.trim().slice(0, 200);
     try {
       await update("inventory", opTarget.id, { stock: Number(opCount) });
       await add("movements", {
         item: opTarget.name, itemId: opTarget.id, type: "Selisih Opname", qty: selisih,
         by: `Opname ${todayISO()}`, date: todayISO(), tone: selisih > 0 ? "in" : "out",
+        ...(reason ? { keterangan: reason } : {}),
         /* Opname terjadi di satu gudang - dari = ke = gudang tersebut, supaya
            kolom Dari/Ke Gudang tidak kosong dan bisa difilter per gudang. */
         fromWh: String(opTarget.warehouse ?? ""),
         toWh: String(opTarget.warehouse ?? ""),
       }, { action: "stok opname", target: `${opTarget.name}: selisih ${selisih > 0 ? "+" : ""}${selisih}`, module: "Inventori" });
-      log("stok opname", `${opTarget.name}: tercatat ${Number(opCount)}, selisih ${selisih > 0 ? "+" : ""}${selisih}`, "Inventori");
+      log("stok opname", `${opTarget.name}: tercatat ${Number(opCount)}, selisih ${selisih > 0 ? "+" : ""}${selisih}${reason ? ` · ${reason}` : ""}`, "Inventori");
       toast(S.opSaved.replace("{a}", opTarget.name).replace("{b}", `${selisih > 0 ? "+" : ""}${selisih}`));
       setShowOpname(false);
       setOpItem("");
       setOpCount("");
+      setOpReason("");
     } catch {
       toast(S.opFailed.replace("{n}", opTarget.name), "info");
     }
@@ -2665,6 +2685,9 @@ penuh per kategori - dengan 10 kategori berproblem, strip
                               <RowAction icon={Eye} tone="neutral" label={S.actDetail} ariaLabel={S.actDetailAria.replace("{n}", i.name)} onClick={() => setDetail(i)} />
                               <RowAction icon={Pencil} tone="neutral" label={S.actEdit} ariaLabel={S.actEditAria.replace("{n}", i.name)} onClick={() => openEdit(i)} />
                               <RowAction icon={ArrowDownToLine} tone="success" label={S.actGrgi} ariaLabel={S.actGrgiAria.replace("{n}", i.name)} onClick={() => openMove(i, moveKind)} />
+                              {/* Revisi CTO 29 Des: edit stok per material. Lewat opname supaya
+                                  selisihnya tercatat sebagai movement + audit, bukan ditimpa diam-diam. */}
+                              <RowAction icon={ClipboardCheck} tone="neutral" label={S.actAdjust} ariaLabel={S.actAdjustAria.replace("{n}", i.name)} onClick={() => { setOpItem(i.id); setOpCount(String(Number(i.stock) || 0)); setOpReason(""); setShowOpname(true); }} />
                               <RowAction icon={Barcode} tone="neutral" label={S.actLabel} ariaLabel={S.actLabelAria.replace("{n}", i.name)} onClick={() => setLabelItem(i)} />
                               {canPr && ["critical", "low"].includes(warnLevelOf(i).level) && prQtyOf(i) > 0 && <RowAction icon={ShoppingCart} tone="primary" label={S.prCriticalBtn} ariaLabel={S.prCriticalAria.replace("{n}", String(i.name))} disabled={prBusy !== null} onClick={() => { void buatPRKritis(i); }} />}
                               <RowAction icon={BookmarkPlus} tone="primary" label={S.reservBtn} ariaLabel={S.actReservAria.replace("{n}", i.name)} onClick={() => { setReservTarget(i); setReservProject(""); setReservQtyInput(""); }} />
@@ -2946,7 +2969,7 @@ penuh per kategori - dengan 10 kategori berproblem, strip
                   <button className="btn-secondary w-full justify-center" title={grGiTip("Pengeluaran", locale)} onClick={() => setShowBomOut(true)}><ArrowUpFromLine className="h-4 w-4" /> {S.btnGi}</button>
                   <button className="btn-secondary w-full justify-center" onClick={() => setShowTransfer(true)}><Repeat className="h-4 w-4" /> {S.btnTransfer}</button>
                   <button className="btn-secondary w-full justify-center" onClick={() => { setRetItem(""); setRetQty(""); setRetVendor(""); setRetReason(""); setRetUom("base"); setShowRetur(true); }}><ArrowUpFromLine className="h-4 w-4" /> Retur ke Vendor</button>
-                  <button className="btn-secondary w-full justify-center" onClick={() => setShowOpname(true)}><ClipboardCheck className="h-4 w-4" /> {S.opnameT}</button>
+                  <button className="btn-secondary w-full justify-center" onClick={() => { setOpReason(""); setShowOpname(true); }}><ClipboardCheck className="h-4 w-4" /> {S.opnameT}</button>
                 </div>
               </Card>
               <Card className="p-5 lg:col-span-3">
@@ -4231,6 +4254,7 @@ penuh per kategori - dengan 10 kategori berproblem, strip
         warehouses={warehouses}
         photoInputRef={photoInputRef}
         uploadingPhoto={uploadingPhoto}
+        skuHint={!editing && form.sku !== "" && form.sku === skuAutoRef.current ? S.skuAutoHint : undefined}
         onFieldChange={setF}
         onClose={closeMaterialForm}
         onSave={save}
@@ -4336,6 +4360,9 @@ penuh per kategori - dengan 10 kategori berproblem, strip
           </Field>
           <Field label={S.countedLbl} hint={opTarget ? S.recordedHint.replace("{a}", fmtJumlah(Number(opTarget.stock))).replace("{b}", opTarget.unit) : undefined}>
             <NumInput min={0} className="input" value={opCount} onChange={(e) => setOpCount(e.target.value)} />
+          </Field>
+          <Field label={S.opReasonLbl} hint={S.opReasonHint}>
+            <input className="input" maxLength={200} value={opReason} onChange={(e) => setOpReason(e.target.value)} placeholder={S.opReasonPh} />
           </Field>
           {opSelisih !== null && opSelisih !== 0 && (
             <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700">
