@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { cursorOf, parseCursor } from "../routes/crudCursor.js";
 import { dockFitIssue } from "../dockFit.js";
-import { negativeStockError, poDeleteBlocker } from "../domainGuards.js";
+import { internalNotaError, negativeStockError, poDeleteBlocker } from "../domainGuards.js";
+import { nextNotaInternalFrom } from "../notaCode.js";
 import { buildRemap } from "../reseedMaterials.js";
 import { buildSnapshot, periodRange } from "../closingArchive.js";
 import { hasMagic, scanContent } from "../routes/files.js";
@@ -106,5 +107,18 @@ describe("hapus PO (revisi CTO 30 Des)", () => {
     expect(poDeleteBlocker("PO-T1", { status: "Disetujui" }, { ...none, payables: [{ ...apMenunggu, persetujuan: "Disetujui" }] })).toMatch(/disetujui/);
     expect(poDeleteBlocker("PO-T1", { status: "Disetujui" }, { ...none, payables: [{ ...apMenunggu, pay1: 1000 }] })).toMatch(/dibayar/);
     expect(poDeleteBlocker("PO-T1", { status: "Disetujui" }, { ...none, journalCount: 1 })).toMatch(/jurnal/);
+  });
+});
+
+describe("kode nota internal PO Kecil (revisi CTO 30 Des)", () => {
+  it("urut per tahun, abaikan nota toko dan tahun lain", () => {
+    expect(nextNotaInternalFrom("2026", [])).toBe("NTI-2026-0001");
+    expect(nextNotaInternalFrom("2026", ["NT-2026-009", "NTI-2026-0004", "nti-2026-0007", "NTI-2025-0099", ""])).toBe("NTI-2026-0008");
+  });
+  it("awalan NTI- tidak boleh diketik pengguna, kode lama boleh disimpan ulang", () => {
+    expect(internalNotaError("purchaseOrders", { nota: "" }, { nota: "NTI-2026-0001" })).not.toBeNull();
+    expect(internalNotaError("purchaseOrders", { nota: "NTI-2026-0001" }, { nota: "NTI-2026-0001" })).toBeNull();
+    expect(internalNotaError("purchaseOrders", { nota: "" }, { nota: "NT-2026-001" })).toBeNull();
+    expect(internalNotaError("invoices", null, { nota: "NTI-2026-0001" })).toBeNull();
   });
 });

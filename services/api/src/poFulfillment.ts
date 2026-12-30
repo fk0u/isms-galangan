@@ -15,7 +15,8 @@ import { randomUUID } from "node:crypto";
 import { exec, getDialect, q, withTx } from "./db.js";
 import { DEFAULT_BRANCH } from "./routes/crud.js";
 import { fulfillMaterialRequest, type FulfillResult } from "./materialRequests.js";
-import { receiveBlocker, shrinkPayableOnCancel } from "./poPayable.js";
+import { fillPayableNota, receiveBlocker, shrinkPayableOnCancel } from "./poPayable.js";
+import { nextNotaInternal, withNotaLock } from "./notaCode.js";
 
 type Data = Record<string, unknown>;
 interface Row { id: string; branch: string; data: string; updated_at: string }
@@ -114,7 +115,7 @@ export async function receivePo(id: string, input: ReceiveInput, actor: string):
   if (!hasLines && (!Number.isFinite(qty) || qty <= 0)) {
     throw new PoError(422, "Jumlah terima harus lebih dari 0", "UNPROCESSABLE");
   }
-  return withTx(async () => {
+  return withNotaLock(() => withTx(async () => {
     const row = await loadPo(id);
     const po = parse(row);
     const st = String(po.status ?? "");
@@ -128,6 +129,13 @@ export async function receivePo(id: string, input: ReceiveInput, actor: string):
     if (blocker) throw new PoError(409, blocker, "INVOICE_PENDING");
 
     const now = new Date().toISOString();
+    /* Revisi CTO 30 Des: nota tanpa nomor → kode internal NTI-YYYY-NNNN, ikut
+       tersimpan di PO (dan No. faktur invoice PO bila masih kosong). */
+    if (String(po.poType ?? "") === "Kecil" && String(po.nota ?? "").trim() === "") {
+      po.nota = await nextNotaInternal(now);
+      po.notaInternal = true;
+      await fillPayableNota(id, po, actor);
+    }
     const fulfilled: FulfillResult[] = [];
     let lastMovementId = "";
 
@@ -313,7 +321,7 @@ export async function receivePo(id: string, input: ReceiveInput, actor: string):
       }
     }
     return { po: { id, ...nextPo }, movementId, fulfilled };
-  });
+  }));
 }
 
 export interface ReturnInput { qty: number; itemId: string; note: string }

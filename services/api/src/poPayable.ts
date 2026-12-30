@@ -100,13 +100,23 @@ export async function syncPayableFromNota(id: string, before: Data, after: Data,
   await writeAudit({ actor, action: "update", table: "payables", rowId: ap.id, diff: { amt: { before: ap.data.amt, after: next.amt }, sumber: `nota ${id}` }, ip: "" });
 }
 
+/** PO Kecil menerima kode nota internal saat terima: isi No. faktur invoice
+ *  PO-nya bila masih kosong (hanya mengisi rujukan, nilai tidak berubah). */
+export async function fillPayableNota(id: string, po: Data, actor: string): Promise<void> {
+  const ap = await payableOf(id, po);
+  if (!ap || String(ap.data.noFaktur ?? "").trim() !== "") return;
+  const next = { ...ap.data, noFaktur: String(po.nota ?? "") };
+  await exec("UPDATE payables SET data = ?, updated_at = ? WHERE id = ?", [JSON.stringify(next), new Date().toISOString(), ap.id]);
+  await writeAudit({ actor, action: "update", table: "payables", rowId: ap.id, diff: { noFaktur: { before: "", after: next.noFaktur }, sumber: `kode nota internal ${id}` }, ip: "" });
+}
+
 /** Alasan penerimaan barang ditolak (Q27), atau null bila boleh. */
 export async function receiveBlocker(id: string, po: Data): Promise<string | null> {
-  if (String(po.poType ?? "") === "Kecil") {
-    const bukti = String(po.notaUrl ?? po.buktiUrl ?? "").trim();
-    if (!String(po.nota ?? "").trim() || !bukti || num(po.notaAmount) <= 0) {
-      return "Lengkapi No. nota, lampiran bukti transaksi, dan nilai nota lewat Ubah PO sebelum menerima barang";
-    }
+  /* Revisi CTO 30 Des: No. nota & lampiran bukti opsional (tidak semua nota
+     punya nomor; No. nota kosong diberi kode internal saat terima). Nilai nota
+     tetap wajib karena jadi nilai PO, harga stok, dan nilai invoice/hutang. */
+  if (String(po.poType ?? "") === "Kecil" && num(po.notaAmount) <= 0) {
+    return "Isi nilai nota lewat Ubah PO sebelum menerima barang (No. nota dan lampiran bukti boleh kosong)";
   }
   const ap = await payableOf(id, po);
   if (!ap || !("persetujuan" in ap.data)) return null;
