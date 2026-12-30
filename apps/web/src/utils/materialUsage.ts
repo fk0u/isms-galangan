@@ -17,6 +17,25 @@ export function movementProjectId(m: StoreItem): string {
 /** Kapal sebuah pergerakan; impor laporan gudang memakai kolom `purpose`. */
 export const movementVessel = (m: StoreItem): string => String(m.vessel ?? m.purpose ?? "").trim();
 
+/** Revisi CTO 30 Des: kapal master untuk satu barang keluar, supaya Purpose di
+ *  tab Pergerakan bisa langsung membuka halaman kapal (yang menampilkan modal
+ *  material). `vesselId` tersimpan dipakai dulu, lalu nama kapal/purpose yang
+ *  cocok dengan master (huruf besar-kecil & tanda baca diabaikan). */
+export function vesselOfMovement(m: StoreItem, vessels: StoreItem[]): StoreItem | undefined {
+  const id = String(m.vesselId ?? "").trim();
+  if (id) {
+    const byId = vessels.find((v) => String(v.id) === id);
+    if (byId) return byId;
+  }
+  return vesselByName(movementVessel(m), vessels);
+}
+
+/** Kapal master dengan nama yang sama (dinormalisasi), atau undefined. */
+export function vesselByName(name: unknown, vessels: StoreItem[]): StoreItem | undefined {
+  const n = normVessel(name);
+  return n === "" ? undefined : vessels.find((v) => normVessel(v.name) === n);
+}
+
 /** Nilai = qty x harga pokok. Qty eceran/potongan dalam satuan dasar (kg/m/L),
  *  sedangkan harga pokok per lembar/drum, jadi harganya dibagi isi kemasan. */
 export function movementValue(m: StoreItem, item: StoreItem | undefined): number {
