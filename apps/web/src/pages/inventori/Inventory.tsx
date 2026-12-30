@@ -75,6 +75,8 @@ import { uploadFile } from "../../services/upload";
 import { fmtJumlah, fmtRupiah, fmtMiliar, fmtPersen, fmtTanggal, parseRupiah, todayISO } from "../../utils/format";
 import { createdAtOf, lastTouchedAt } from "../../utils/timestamps";
 import { exportExcel } from "../../utils/export";
+import { vesselByName, vesselOfMovement } from "../../utils/materialUsage";
+import { SearchSelect } from "../../components/SearchSelect";
 import { exportWarehouseReport, exportWarehouseTemplate, inRowOf, isInRow, isOutRow, outRowOf, warehouseRowContext } from "../../utils/warehouseReport";
 import { readSheetRows, sheetDate, sheetNumber } from "../../utils/readSheet";
 import { sbTonasePlat, sbSjNumber, sbTtNumber, maxSeq, parseSjSeq } from "../../utils/sb";
@@ -804,6 +806,15 @@ if (k === "mattype") return matTypeOf(i);
     movPager.reset();
   }, [movWh, movView]);
   const movRowCtx = useMemo(() => warehouseRowContext(inventory ?? [], data.vendors ?? []), [inventory, data.vendors]);
+  const vesselPickOptions = useMemo(
+    () => (data.vessels ?? []).map((v) => ({ value: String(v.name ?? v.id), label: String(v.name ?? v.id) })).filter((o) => o.label),
+    [data.vessels],
+  );
+  /* Barang keluar yang purpose-nya nama kapal master ikut menyimpan kapalnya. */
+  const vesselLinkOf = (purpose: string): Record<string, string> => {
+    const v = vesselByName(purpose, data.vessels ?? []);
+    return v ? { vessel: String(v.name ?? ""), vesselId: String(v.id) } : {};
+  };
   /* Revisi CTO 30 Des: kolom Nama Kapal & Kode Material di tab Pergerakan. */
   const movVesselLook = useMemo(
     () => ({ vessels: data.vessels ?? [], projects: data.projects ?? [], purchaseOrders: data.purchaseOrders ?? [] }),
@@ -1625,6 +1636,7 @@ if (k === "mattype") return matTypeOf(i);
         tax: taxAmt,
         total: priceExcl > 0 ? Math.round(qty * priceExcl) + taxAmt : 0,
         purpose: movePurpose.trim(),
+        ...(moveKind === "out" ? vesselLinkOf(movePurpose) : {}),
         pic: movePic.trim(),
         // Cabang dari proyek tertaut (cocokkan purpose/ref ke id/vessel proyek) atau fallback global.
         branch: moveBranch(`${movePurpose} ${refNote}`),
@@ -1946,7 +1958,7 @@ if (k === "mattype") return matTypeOf(i);
           await add("movements", {
             item: item.name, itemId: item.id, type: "Pengeluaran", qty,
             by: ket || `${purpose} (Impor OUT)`, batch: String(item.batch ?? ""),
-            date, tone: "out", supplier: "", priceExcl: 0, tax: 0, total: 0, purpose, pic,
+            date, tone: "out", supplier: "", priceExcl: 0, tax: 0, total: 0, purpose, pic, ...vesselLinkOf(purpose),
             branch: moveBranch(`${purpose} ${ket}`),
           }, { action: "mengimpor barang keluar", target: `${item.name} x ${qty}`, module: "Inventori" });
           ok++;
@@ -3803,7 +3815,19 @@ penuh per kategori - dengan 10 kategori berproblem, strip
                         return (
                           <tr key={m.id} className="hover:bg-surface">
                             <td className="td text-steel-600"><p>{fmtTanggal(r.date)}</p><p className="font-mono text-[11px] text-steel-400">{m.id}</p></td>
-                            <td className="td text-xs font-medium text-navy-900 truncate" title={r.purpose}>{r.purpose || dash}</td>
+                            <td className="td text-xs font-medium text-navy-900 truncate" title={r.purpose}>
+                              {(() => {
+                                /* Revisi CTO 30 Des: purpose yang cocok dengan kapal master
+                                   membuka halaman kapal, tempat modal material ditampilkan. */
+                                const kapal = vesselOfMovement(m, data.vessels ?? []);
+                                if (!kapal) return r.purpose || dash;
+                                return (
+                                  <Link to={`/kapal/${encodeURIComponent(String(kapal.id))}`} className="text-ocean-600 hover:underline" title={S.movVesselLink.replace("{n}", String(kapal.name ?? kapal.id))}>
+                                    {r.purpose || String(kapal.name ?? kapal.id)}
+                                  </Link>
+                                );
+                              })()}
+                            </td>
                             <td className="td font-mono text-xs text-steel-600">{r.kodeBarang || dash}</td>
                             <td className="td text-steel-600 truncate" title={r.namaBarang}>{r.namaBarang}</td>
                             <td className="td font-semibold">{fmtJumlah(r.jumlah)}</td>
@@ -4414,7 +4438,9 @@ penuh per kategori - dengan 10 kategori berproblem, strip
           )}
           <FormGrid>
             <Field label={S.purposeLbl} hint={S.hintPurpose}>
-              <input className="input" value={movePurpose} onChange={(e) => setMovePurpose(e.target.value)} placeholder={S.phPurpose} />
+              {/* Revisi CTO 30 Des: pilih kapal dari master (tetap boleh ketik bebas,
+                  mis. BUBUT) supaya barang keluar tersambung ke halaman kapal. */}
+              <SearchSelect value={movePurpose} onChange={setMovePurpose} options={vesselPickOptions} placeholder={S.phPurpose} ariaLabel={S.purposeLbl} allowCustom />
             </Field>
             <Field label={S.picLbl} hint={S.hintPic}>
               <EntityPicker value={movePic} onChange={setMovePic} options={picOptions} placeholder={S.phPic} ariaLabel={S.picLbl} emptyText={locale === "en" ? "No matching employee." : "Tidak ada karyawan yang cocok."} allowCustom invalid={movePic.trim() !== "" && !isKnownEmployee(data.employees, movePic)} />
