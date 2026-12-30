@@ -40,27 +40,71 @@ export interface WarehouseInput {
   vendors: StoreItem[];
 }
 
-export function warehouseSheets({ inventory, movements, vendors }: WarehouseInput): Sheet[] {
-  const itemOf = (m: StoreItem) => inventory.find((i) => i.id === m.itemId) ?? inventory.find((i) => i.name === m.item);
-  const vendorCode = (name: string) => {
-    const v = vendors.find((x) => String(x.name ?? "").trim().toLowerCase() === name.trim().toLowerCase());
-    return v ? String(v.code ?? v.id ?? "") : "";
+/* Revisi CTO 30 Des: baris IN/OUT dipakai bersama oleh ekspor Excel ini DAN
+   tabel tab Pergerakan (Barang Masuk / Barang Keluar), supaya layar dan berkas
+   selalu sama. Tipe lama "Barang Masuk"/"Barang Keluar" ikut terhitung. */
+export const isInRow = (m: StoreItem): boolean => m.type === "Penerimaan" || m.type === "Barang Masuk";
+export const isOutRow = (m: StoreItem): boolean => m.type === "Pengeluaran" || m.type === "Barang Keluar";
+
+export interface WarehouseRowContext {
+  itemOf: (m: StoreItem) => StoreItem | undefined;
+  vendorCode: (name: string) => string;
+}
+
+export function warehouseRowContext(inventory: StoreItem[], vendors: StoreItem[]): WarehouseRowContext {
+  return {
+    itemOf: (m) => inventory.find((i) => i.id === m.itemId) ?? inventory.find((i) => i.name === m.item),
+    vendorCode: (name) => {
+      const v = vendors.find((x) => String(x.name ?? "").trim().toLowerCase() === name.trim().toLowerCase());
+      return v ? String(v.code ?? v.id ?? "") : "";
+    },
   };
+}
+
+/** Kolom IN template: TANGGGAL, KODE BARANG, NAMA BARANG, KODE SUPPLIER, NAMA
+ *  SUPPLIER, JUMLAH BARANG MASUK, QTY (= satuan), HARGA (NON PPN 11%), PAJAK, TOTAL. */
+export interface InRowValues {
+  date: string; kodeBarang: string; namaBarang: string; kodeSupplier: string; namaSupplier: string;
+  jumlah: number; satuan: string; harga: number; pajak: number; total: number;
+}
+export function inRowOf(m: StoreItem, ctx: WarehouseRowContext): InRowValues {
+  const it = ctx.itemOf(m);
+  const qty = Number(m.qty) || 0;
+  const price = Number(m.priceExcl) || 0;
+  const tax = Number(m.tax) || 0;
+  const supplier = String(m.supplier ?? "");
+  return {
+    date: String(m.date ?? ""), kodeBarang: String(it?.sku ?? m.itemId ?? ""), namaBarang: String(m.item ?? it?.name ?? ""),
+    kodeSupplier: String(m.supplierCode ?? ctx.vendorCode(supplier)), namaSupplier: supplier,
+    jumlah: qty, satuan: unitOf(it?.unit), harga: price, pajak: tax, total: Number(m.total) || qty * price + tax,
+  };
+}
+
+/** Kolom OUT template: TANGGAL, PURPOSE, KODE BARANG, NAMA BARANG, JUMLAH BARANG
+ *  KELUAR, QTY (= satuan), PIC. */
+export interface OutRowValues {
+  date: string; purpose: string; kodeBarang: string; namaBarang: string; jumlah: number; satuan: string; pic: string;
+}
+export function outRowOf(m: StoreItem, ctx: WarehouseRowContext): OutRowValues {
+  const it = ctx.itemOf(m);
+  return {
+    date: String(m.date ?? ""), purpose: String(m.purpose ?? m.project ?? ""), kodeBarang: String(it?.sku ?? m.itemId ?? ""),
+    namaBarang: String(m.item ?? it?.name ?? ""), jumlah: Number(m.qty) || 0, satuan: unitOf(it?.unit), pic: String(m.pic ?? ""),
+  };
+}
+
+export function warehouseSheets({ inventory, movements, vendors }: WarehouseInput): Sheet[] {
+  const ctx = warehouseRowContext(inventory, vendors);
   const byDate = (a: StoreItem, b: StoreItem) => String(a.date ?? "").localeCompare(String(b.date ?? ""));
 
-  const inRows: SheetData = movements.filter((m) => m.type === "Penerimaan").sort(byDate).map((m) => {
-    const it = itemOf(m);
-    const qty = Number(m.qty) || 0;
-    const price = Number(m.priceExcl) || 0;
-    const tax = Number(m.tax) || 0;
-    const supplier = String(m.supplier ?? "");
-    return [date(String(m.date ?? "")), txt(it?.sku ?? m.itemId), txt(m.item ?? it?.name), txt(m.supplierCode ?? vendorCode(supplier)), txt(supplier),
-      num(qty), txt(unitOf(it?.unit)), num(price, NUM_FMT), num(tax, NUM_FMT), num(Number(m.total) || qty * price + tax, NUM_FMT)];
+  const inRows: SheetData = movements.filter(isInRow).sort(byDate).map((m) => {
+    const r = inRowOf(m, ctx);
+    return [date(r.date), txt(r.kodeBarang), txt(r.namaBarang), txt(r.kodeSupplier), txt(r.namaSupplier),
+      num(r.jumlah), txt(r.satuan), num(r.harga, NUM_FMT), num(r.pajak, NUM_FMT), num(r.total, NUM_FMT)];
   });
-  const outRows: SheetData = movements.filter((m) => m.type === "Pengeluaran").sort(byDate).map((m) => {
-    const it = itemOf(m);
-    return [date(String(m.date ?? "")), txt(m.purpose ?? m.project ?? ""), txt(it?.sku ?? m.itemId), txt(m.item ?? it?.name),
-      num(Number(m.qty) || 0), txt(unitOf(it?.unit)), txt(m.pic ?? "")];
+  const outRows: SheetData = movements.filter(isOutRow).sort(byDate).map((m) => {
+    const r = outRowOf(m, ctx);
+    return [date(r.date), txt(r.purpose), txt(r.kodeBarang), txt(r.namaBarang), num(r.jumlah), txt(r.satuan), txt(r.pic)];
   });
 
   const stock = (kind: StockSheet, extra?: (i: StoreItem) => string) => inventory.filter((i) => stockSheetOf(i) === kind).map((i, n) => [

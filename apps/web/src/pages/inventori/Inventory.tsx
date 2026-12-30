@@ -62,6 +62,7 @@ import {
   allWarehouseNames,
   movementFlow,
   movementTouchesWh,
+  movementVessel,
   warehouseStockRows,
   type WarehouseStock,
 } from "../../utils/warehouse";
@@ -74,7 +75,7 @@ import { uploadFile } from "../../services/upload";
 import { fmtJumlah, fmtRupiah, fmtMiliar, fmtPersen, fmtTanggal, parseRupiah, todayISO } from "../../utils/format";
 import { createdAtOf, lastTouchedAt } from "../../utils/timestamps";
 import { exportExcel } from "../../utils/export";
-import { exportWarehouseReport, exportWarehouseTemplate } from "../../utils/warehouseReport";
+import { exportWarehouseReport, exportWarehouseTemplate, inRowOf, isInRow, isOutRow, outRowOf, warehouseRowContext } from "../../utils/warehouseReport";
 import { readSheetRows, sheetDate, sheetNumber } from "../../utils/readSheet";
 import { sbTonasePlat, sbSjNumber, sbTtNumber, maxSeq, parseSjSeq } from "../../utils/sb";
 import { pdfServerReady } from "../../services/pdfClient";
@@ -785,21 +786,43 @@ if (k === "mattype") return matTypeOf(i);
   }), [list, sort, abc]);
   const pager = usePager(list.length, 25);
   const [movWh, setMovWh] = useState("Semua");
+  /* Revisi CTO 30 Des: Barang Masuk & Barang Keluar punya kolom sendiri persis
+     Excel Warehouse Report klien; "Semua" tetap untuk transfer/retur/opname. */
+  const [movView, setMovView] = useState<"semua" | "masuk" | "keluar">("semua");
   /* Filter gudang terstruktur: dulu `whFlowOf(m).includes(movWh)` - substring
      pada string gabungan, jadi "Gudang B" ikut mencocokkan "Gudang Baja A",
      dan transfer antar gudang tak bisa dibedakan. movementTouchesWh()
      membandingkan endpoint dari/to satu per satu (longgar kapital/spasi). */
-  const movFiltered = useMemo(
-    () => (movWh === "Semua" ? movements : movements.filter((m) => movementTouchesWh(m, movWh))),
-    [movements, movWh],
-  );
+  const movFiltered = useMemo(() => {
+    const byWh = movWh === "Semua" ? movements : movements.filter((m) => movementTouchesWh(m, movWh));
+    if (movView === "masuk") return byWh.filter(isInRow);
+    if (movView === "keluar") return byWh.filter(isOutRow);
+    return byWh;
+  }, [movements, movWh, movView]);
   const movPager = usePager(movFiltered.length, 25);
   useEffect(() => {
     movPager.reset();
-  }, [movWh]);
+  }, [movWh, movView]);
+  const movRowCtx = useMemo(() => warehouseRowContext(inventory ?? [], data.vendors ?? []), [inventory, data.vendors]);
+  /* Revisi CTO 30 Des: kolom Nama Kapal & Kode Material di tab Pergerakan. */
+  const movVesselLook = useMemo(
+    () => ({ vessels: data.vessels ?? [], projects: data.projects ?? [], purchaseOrders: data.purchaseOrders ?? [] }),
+    [data.vessels, data.projects, data.purchaseOrders],
+  );
+  const skuById = useMemo(() => new Map((inventory ?? []).map((i) => [String(i.id), String(i.sku ?? "").trim()])), [inventory]);
+  const movSkuOf = (m: StoreItem): string => skuById.get(String(m.itemId ?? "")) ?? "";
   const movSorted = useMemo(() => sortRows(movFiltered, sort3, (m, k) => {
+    if (k === "kodeSupplier") return inRowOf(m, movRowCtx).kodeSupplier;
+    if (k === "supplier") return String(m.supplier ?? "");
+    if (k === "satuan") return inRowOf(m, movRowCtx).satuan;
+    if (k === "harga") return Number(m.priceExcl || 0);
+    if (k === "pajak") return Number(m.tax || 0);
+    if (k === "purpose") return outRowOf(m, movRowCtx).purpose;
+    if (k === "pic") return String(m.pic ?? "");
+    if (k === "kapal") return movementVessel(m, movVesselLook);
+    if (k === "kode") return skuById.get(String(m.itemId ?? "")) ?? "";
     if (k === "jumlah") return Number(m.qty || 0);
-    if (k === "total") return Number(m.total || 0);
+    if (k === "total") return isInRow(m) ? inRowOf(m, movRowCtx).total : Number(m.total || 0);
     if (k === "item") return String(m.item ?? "");
     if (k === "tipe") return String(m.type ?? "");
     if (k === "dari") return movementFlow(m).from;
@@ -810,7 +833,7 @@ if (k === "mattype") return matTypeOf(i);
     // Tanggal sama → id sebagai penentu urutan yang tetap (transaksi lebih baru ber-id lebih besar).
     if (k === "tanggal") return `${String(m.date ?? "")}|${String(m.id ?? "")}`;
     return String(m.id ?? "");
-  }), [movFiltered, sort3]);
+  }), [movFiltered, sort3, movVesselLook, skuById, movRowCtx]);
   useEffect(() => {
     pager.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3685,30 +3708,130 @@ penuh per kategori - dengan 10 kategori berproblem, strip
                   <option value="Semua">{locale === "en" ? "All warehouses" : "Semua gudang"}</option>
                   {warehouses.map((w) => <option key={w} value={w}>{w}</option>)}
                 </Select>
+                <div className="ml-auto inline-flex rounded-lg border border-steel-200 p-0.5" title={S.movViewHint}>
+                  {([["masuk", S.movViewIn], ["keluar", S.movViewOut], ["semua", S.movViewAll]] as const).map(([v, label]) => (
+                    <button key={v} type="button" aria-pressed={movView === v} onClick={() => setMovView(v)}
+                      className={`rounded-md px-3 py-1 text-xs font-medium ${movView === v ? "bg-navy-900 text-white" : "text-steel-600 hover:text-navy-900"}`}>{label}</button>
+                  ))}
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-surface sticky top-0 z-10">
-                    <tr><SortTh label={S.thTx} sortKey="transaksi" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={S.itemLbl} sortKey="item" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={S.thType} sortKey="tipe" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={S.jumlahLbl} sortKey="jumlah" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={R.colFrom} sortKey="dari" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={R.colTo} sortKey="ke" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={locale === "en" ? "Detail" : "Detail Transaksi"} sortKey="info" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={S.thRef} sortKey="referensi" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={S.thTotalCol} sortKey="total" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><SortTh label={S.dateLbl} sortKey="tanggal" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} /><th className="th">{S.thAksi}</th></tr>
+                    {movView === "masuk" ? (
+                    <tr>
+                      {/* Kolom = sheet "IN JAN-DES" Warehouse Report (QTY = satuan). */}
+                      <SortTh label={S.dateLbl} sortKey="tanggal" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thKodeBarang} sortKey="kode" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thNamaBarang} sortKey="item" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thKodeSupplier} sortKey="kodeSupplier" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thNamaSupplier} sortKey="supplier" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thJumlahMasuk} sortKey="jumlah" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thSatuan} sortKey="satuan" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thHargaNonPpn} sortKey="harga" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thPajakAda} sortKey="pajak" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thTotalCol} sortKey="total" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <th className="th">{S.thAksi}</th>
+                    </tr>
+                    ) : movView === "keluar" ? (
+                    <tr>
+                      {/* Kolom = sheet "OUT JAN-DES" Warehouse Report (QTY = satuan). */}
+                      <SortTh label={S.dateLbl} sortKey="tanggal" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thPurpose} sortKey="purpose" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thKodeBarang} sortKey="kode" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thNamaBarang} sortKey="item" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thJumlahKeluar} sortKey="jumlah" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thSatuan} sortKey="satuan" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thPic} sortKey="pic" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <th className="th">{S.thAksi}</th>
+                    </tr>
+                    ) : (
+                    <tr>
+                      {/* Revisi CTO 30 Des: urutan kolom sesuai permintaan klien.
+                          "Ke" diganti Nama Kapal; Dari & Detail Transaksi dilepas;
+                          id transaksi tetap terlihat kecil di bawah tanggal. */}
+                      <SortTh label={S.thDateShort} sortKey="tanggal" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thVesselName} sortKey="kapal" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.itemLbl} sortKey="item" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thMatCode} sortKey="kode" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thType} sortKey="tipe" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.jumlahLbl} sortKey="jumlah" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thRef} sortKey="referensi" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <SortTh label={S.thTotalCol} sortKey="total" sort={sort3} onSort={(k) => setSort3((s) => toggleSort(s, k))} />
+                      <th className="th">{S.thAksi}</th>
+                    </tr>
+                    )}
                   </thead>
                   <tbody className="divide-y divide-steel-100">
                     {movPager.slice(movSorted).map((m) => {
-                      /* Kolom "Dari Gudang" / "Ke Gudang" DIPISAH, bukan satu
-                         string gabungan. movementFlow() memecah baris mutasi
-                         jadi dua endpoint:
-                           - Barang Masuk  : dari = Supplier, ke = gudang tujuan
-                           - Barang Keluar : dari = gudang,        ke = tujuan pakai
-                           - Transfer     : dari = gudang asal,   ke = gudang tujuan
-                           - Opname       : dari = ke = gudang itu sendiri
-                         Supaya rekonsiliasi stok per gudang bisa dibaca langsung
-                         dari tabel tanpa perlu paham format "A -> B". */
+                      /* movementFlow() tetap dipakai: tujuan mutasi (gudang/pakai)
+                         tampil kecil di bawah Nama Kapal bila berbeda, jadi info
+                         kolom "Ke" lama tidak hilang. */
                       const flow = movementFlow(m);
                       const tipe = String(m.type ?? "");
                       const tipeLabel = moveLabel(m.type);
+                      const vessel = movementVessel(m, movVesselLook);
+                      const aksi = (
+                        <td className="td">
+                          <div className="flex gap-1">
+                            <RowAction icon={Pencil} tone="neutral" label={locale === "en" ? "Edit movement (info only, stock untouched)" : "Ubah movement (info saja, stok tidak diubah)"} ariaLabel={`${locale === "en" ? "Edit movement" : "Ubah movement"} ${m.id}`} onClick={() => openMoveEdit(m)} />
+                            <RowAction icon={Trash2} tone="danger" label={locale === "en" ? "Delete movement only (stock NOT adjusted)" : "Hapus movement saja (stok TIDAK dikoreksi)"} ariaLabel={`${locale === "en" ? "Delete movement" : "Hapus movement"} ${m.id}`} onClick={() => setDelMove(m)} />
+                          </div>
+                        </td>
+                      );
+                      const dash = <span className="text-steel-400">-</span>;
+                      if (movView === "masuk") {
+                        const r = inRowOf(m, movRowCtx);
+                        return (
+                          <tr key={m.id} className="hover:bg-surface">
+                            <td className="td text-steel-600"><p>{fmtTanggal(r.date)}</p><p className="font-mono text-[11px] text-steel-400">{m.id}</p></td>
+                            <td className="td font-mono text-xs text-steel-600">{r.kodeBarang || dash}</td>
+                            <td className="td text-steel-600 truncate" title={r.namaBarang}>{r.namaBarang}</td>
+                            <td className="td font-mono text-xs text-steel-600">{r.kodeSupplier || dash}</td>
+                            <td className="td text-xs text-steel-600 truncate" title={r.namaSupplier}>{r.namaSupplier || dash}</td>
+                            <td className="td font-semibold">{fmtJumlah(r.jumlah)}</td>
+                            <td className="td text-xs text-steel-600">{r.satuan || dash}</td>
+                            <td className="td text-xs">{r.harga ? fmtRupiah(r.harga) : dash}</td>
+                            <td className="td text-xs">{r.pajak ? fmtRupiah(r.pajak) : dash}</td>
+                            <td className="td text-xs font-semibold">{r.total ? fmtRupiah(r.total) : dash}</td>
+                            {aksi}
+                          </tr>
+                        );
+                      }
+                      if (movView === "keluar") {
+                        const r = outRowOf(m, movRowCtx);
+                        return (
+                          <tr key={m.id} className="hover:bg-surface">
+                            <td className="td text-steel-600"><p>{fmtTanggal(r.date)}</p><p className="font-mono text-[11px] text-steel-400">{m.id}</p></td>
+                            <td className="td text-xs font-medium text-navy-900 truncate" title={r.purpose}>{r.purpose || dash}</td>
+                            <td className="td font-mono text-xs text-steel-600">{r.kodeBarang || dash}</td>
+                            <td className="td text-steel-600 truncate" title={r.namaBarang}>{r.namaBarang}</td>
+                            <td className="td font-semibold">{fmtJumlah(r.jumlah)}</td>
+                            <td className="td text-xs text-steel-600">{r.satuan || dash}</td>
+                            <td className="td text-xs text-steel-600 truncate" title={r.pic}>{r.pic || dash}</td>
+                            {aksi}
+                          </tr>
+                        );
+                      }
+                      const semuaTotal = isInRow(m) ? inRowOf(m, movRowCtx).total : Number(m.total || 0);
                       return (
                       <tr key={m.id} className="hover:bg-surface">
-                        <td className="td font-mono font-medium text-navy-900">{m.id}</td>
+                        <td className="td text-steel-600">
+                          <p>{fmtTanggal(m.date)}</p>
+                          <p className="font-mono text-[11px] text-steel-400">{m.id}</p>
+                        </td>
+                        <td className="td text-xs">
+                          {vessel !== "" ? (
+                            <p className="truncate font-medium text-navy-900" title={vessel}>{vessel}</p>
+                          ) : (
+                            <span className="text-steel-400" title={locale === "en" ? "Not for a vessel" : "Bukan untuk kapal"}>-</span>
+                          )}
+                          {flow.to !== "" && flow.to !== vessel && (
+                            <p className="truncate text-[11px] text-steel-400" title={flow.to}>{flow.to}</p>
+                          )}
+                        </td>
                         <td className="td text-steel-600 truncate" title={String(m.item)}>{m.item}</td>
+                        <td className="td font-mono text-xs text-steel-600">{movSkuOf(m) || "-"}</td>
                         <td className="td">
                           <span title={grGiTip(tipe, locale)}>
                             <Badge tone={moveTone(m.type, m.tone)}>
@@ -3717,54 +3840,9 @@ penuh per kategori - dengan 10 kategori berproblem, strip
                           </span>
                         </td>
                         <td className="td font-semibold">{fmtJumlah(Number(m.qty))}</td>
-                        {/* --- DARI GUDANG --- */}
-                        <td className="td text-xs">
-                          {flow.from !== "" ? (
-                            <>
-                              <p className="truncate font-medium text-navy-900" title={flow.from}>{flow.from}</p>
-                              {flow.from.startsWith("Supplier:") && (
-                                <p className="text-[11px] text-steel-400">{locale === "en" ? "external" : "eksternal"}</p>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-steel-400" title={locale === "en" ? "Not applicable for this movement type" : "Tidak berlaku untuk tipe mutasi ini"}>-</span>
-                          )}
-                        </td>
-                        {/* --- KE GUDANG --- */}
-                        <td className="td text-xs">
-                          {flow.to !== "" ? (
-                            <>
-                              <p className="truncate font-medium text-navy-900" title={flow.to}>{flow.to}</p>
-                              <p className="text-[11px] text-steel-400">
-                                {flow.internal
-                                  ? (locale === "en" ? "internal" : "internal")
-                                  : (locale === "en" ? "issued" : "keluar")}
-                              </p>
-                            </>
-                          ) : (
-                            <span className="text-steel-400" title={locale === "en" ? "Not recorded" : "Tidak tercatat"}>-</span>
-                          )}
-                        </td>
-                        {/* --- DETAIL TRANSAKSI --- */}
-                        <td className="td text-xs text-steel-600">
-                          <p className="font-medium text-navy-900" title={tipeLabel}>{tipeLabel}</p>
-                          {m.supplier ? <p className="truncate" title={String(m.supplier)}>{locale === "en" ? "Supplier" : "Supplier"}: {m.supplier}</p> : null}
-                          {m.purpose ? <p className="truncate" title={String(m.purpose)}>U: {m.purpose}</p> : null}
-                          {m.pic ? <p className="truncate" title={String(m.pic)}>PIC: {m.pic}</p> : null}
-                          {m.keterangan ? <p className="truncate italic" title={String(m.keterangan)}>{m.keterangan}</p> : null}
-                          {!m.supplier && !m.purpose && !m.pic && !m.keterangan ? (
-                            <span className="text-steel-400">-</span>
-                          ) : null}
-                        </td>
                         <td className="td font-mono text-xs text-steel-600 truncate" title={String(m.by)}>{m.by}</td>
-                        <td className="td text-xs font-semibold">{Number(m.total) ? fmtRupiah(Number(m.total)) : "-"}</td>
-                        <td className="td text-steel-600">{fmtTanggal(m.date)}</td>
-                        <td className="td">
-                          <div className="flex gap-1">
-                            <RowAction icon={Pencil} tone="neutral" label={locale === "en" ? "Edit movement (info only, stock untouched)" : "Ubah movement (info saja, stok tidak diubah)"} ariaLabel={`${locale === "en" ? "Edit movement" : "Ubah movement"} ${m.id}`} onClick={() => openMoveEdit(m)} />
-                            <RowAction icon={Trash2} tone="danger" label={locale === "en" ? "Delete movement only (stock NOT adjusted)" : "Hapus movement saja (stok TIDAK dikoreksi)"} ariaLabel={`${locale === "en" ? "Delete movement" : "Hapus movement"} ${m.id}`} onClick={() => setDelMove(m)} />
-                          </div>
-                        </td>
+                        <td className="td text-xs font-semibold">{semuaTotal ? fmtRupiah(semuaTotal) : "-"}</td>
+                        {aksi}
                       </tr>
                       );
                     })}
