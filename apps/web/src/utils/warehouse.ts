@@ -276,3 +276,40 @@ export function movementTouchesWh(m: StoreItem, wh: string): boolean {
   const f = movementFlow(m);
   return sameName(f.from, wh) || sameName(f.to, wh);
 }
+
+/** Revisi CTO 30 Des: kolom "Nama Kapal" di tab Pergerakan. Mutasi tidak selalu
+ *  menyimpan kapal, jadi dicari berurutan dari sumber yang paling pasti:
+ *  `vessel` di baris (barang keluar langsung) → `vesselId` → proyek di
+ *  `ref.projectId` / `projectId` → PO di `ref.poId` / `po` (PO tujuan kapal).
+ *  Kosong bila mutasi memang bukan untuk kapal (stok gudang, transfer, opname). */
+export interface MovementVesselLookup {
+  vessels: StoreItem[];
+  projects: StoreItem[];
+  purchaseOrders: StoreItem[];
+}
+
+export function movementVessel(m: StoreItem, look: MovementVesselLookup): string {
+  const own = String(m.vessel ?? "").trim();
+  if (own) return own;
+  const ref = (typeof m.ref === "object" && m.ref !== null ? m.ref : {}) as Record<string, unknown>;
+  const vesselId = String(m.vesselId ?? "").trim();
+  if (vesselId) {
+    const v = look.vessels.find((x) => String(x.id) === vesselId);
+    const name = String(v?.name ?? "").trim();
+    if (name) return name;
+  }
+  const projectId = String(ref.projectId ?? m.projectId ?? "").trim();
+  if (projectId) {
+    const p = look.projects.find((x) => String(x.id) === projectId);
+    const name = String(p?.vessel ?? "").trim();
+    if (name) return name;
+  }
+  /* `po` lama berisi "PO-XXX / nomor dokumen" atau id saja. */
+  const poId = String(ref.poId ?? String(m.po ?? "").split(" / ")[0]).trim();
+  if (poId) {
+    const po = look.purchaseOrders.find((x) => String(x.id) === poId);
+    const name = String(po?.vessel ?? "").trim();
+    if (name) return name;
+  }
+  return "";
+}
