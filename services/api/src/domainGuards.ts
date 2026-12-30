@@ -224,3 +224,48 @@ export function payableApprovalError(table: string, before: Data, after: Data): 
   if (after.persetujuan !== "Disetujui") return "Status persetujuan invoice tidak dikenal";
   return null;
 }
+
+/* Hapus Purchase Order (revisi CTO 30 Des). Penjelasan aturan di poDelete.ts. */
+const numOf = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/** Status PO yang masih boleh dihapus (Draf / Menunggu Persetujuan = ejaan lama). */
+export const PO_DELETABLE_STATUSES: readonly string[] = ["Draft", "Draf", "Diajukan", "Menunggu Persetujuan", "Disetujui", "Ditolak"];
+
+export interface PoDeleteFacts {
+  /** Jumlah mutasi stok yang merujuk PO ini (ref.poId / by). */
+  movementCount: number;
+  /** Invoice PO yang tertaut (poId / kunci po), bila ada. */
+  payables: Data[];
+  /** Jumlah jurnal yang dokumennya merujuk PO atau invoice-nya. */
+  journalCount: number;
+}
+
+/** Alasan PO tidak boleh dihapus, atau null bila boleh. Murni, tanpa DB. */
+export function poDeleteBlocker(id: string, po: Data, facts: PoDeleteFacts): string | null {
+  const status = str(po.status) || "Draft";
+  if (numOf(po.receivedQty) > 0 || numOf(po.returnedQty) > 0 || facts.movementCount > 0) {
+    return `PO ${id} sudah ada barang masuk ke stok. Hapus ditolak supaya stok tetap benar; koreksi lewat Retur atau Opname.`;
+  }
+  if (!PO_DELETABLE_STATUSES.includes(status)) {
+    return `PO ${id} berstatus ${status} sehingga tidak bisa dihapus. Hanya PO Draft, Diajukan, Disetujui, atau Ditolak yang bisa dihapus.`;
+  }
+  const reassignedTo = Array.isArray(po.reassignedTo) ? po.reassignedTo : [];
+  if (reassignedTo.length > 0 || str(po.reassignedFrom) !== "") {
+    return `PO ${id} terkait pengalihan vendor dengan PO lain sehingga tidak bisa dihapus.`;
+  }
+  for (const ap of facts.payables) {
+    const paid = numOf(ap.pay1) + numOf(ap.pay2);
+    const apId = str(ap.id) || "invoice PO";
+    if (paid > 0 || str(ap.st) === "Lunas") {
+      return `Invoice ${apId} dari PO ${id} sudah dibayar sehingga PO tidak bisa dihapus.`;
+    }
+    if (str(ap.persetujuan) !== "Menunggu") {
+      return `Invoice ${apId} dari PO ${id} sudah disetujui Keuangan sehingga PO tidak bisa dihapus.`;
+    }
+  }
+  if (facts.journalCount > 0) {
+    return `PO ${id} atau invoicenya sudah tercatat di jurnal sehingga tidak bisa dihapus.`;
+  }
+  return null;
+}
+

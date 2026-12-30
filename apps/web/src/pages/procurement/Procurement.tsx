@@ -361,6 +361,7 @@ export default function Procurement() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const canWriteInventory = hasPermission(user?.permissions, "inventory", "w");
+  const canDeletePo = hasPermission(user?.permissions, "purchaseOrders", "d");
   const { locale } = useT();
   const S = n_proc[locale];
   const modAlert = useModuleAlert("procurement");
@@ -1372,6 +1373,20 @@ export default function Procurement() {
     const key = po.docNo ? `${po.id} / ${po.docNo}` : String(po.id);
     return (data.payables ?? []).find((a) => String(a.poId ?? "") === String(po.id) || String(a.po ?? "") === key);
   };
+  /* Revisi CTO 30 Des: cermin aturan server (domainGuards.poDeleteBlocker) supaya
+     tombol Hapus menjelaskan alasannya. Server tetap penentu akhir: mutasi stok &
+     jurnal hanya dicek di sana. */
+  const poDeleteReason = (po: StoreItem): string | null => {
+    const st = normPo(String(po.status ?? ""));
+    if (Number(po.receivedQty || 0) > 0 || Number(po.returnedQty || 0) > 0) return S.poDelNoRecv;
+    if (!["Draft", "Draf", "Diajukan", "Disetujui", "Ditolak"].includes(st)) return S.poDelNoStatus.replace("{s}", st);
+    if ((Array.isArray(po.reassignedTo) && po.reassignedTo.length > 0) || String(po.reassignedFrom ?? "") !== "") return S.poDelNoReassign;
+    const ap = poInvoiceOf(po);
+    if (ap && (ap.persetujuan !== "Menunggu" || ap.st === "Lunas" || Number(ap.pay1 || 0) + Number(ap.pay2 || 0) > 0)) {
+      return S.poDelNoInv.replace("{ap}", String(ap.id));
+    }
+    return null;
+  };
   const notaLengkap = (po: StoreItem): boolean =>
     Boolean(String(po.nota ?? "").trim() && String(po.notaUrl ?? po.buktiUrl ?? "").trim() && Number(po.notaAmount || 0) > 0);
   const recvBlocker = (po: StoreItem): string | null => {
@@ -1738,7 +1753,7 @@ export default function Procurement() {
           </button>
         )}
         {st === "Draft" && <button className="btn-primary text-xs" onClick={() => doPoStatus(po, "Diajukan")}>{S.btnAjukan} - {locale === "en" ? "next" : "lanjut"}</button>}
-        {st === "Draft" && (
+        {st === "Draft" && canDeletePo && (
           <button className="btn-secondary text-xs text-rose-600" aria-label={`${locale === "en" ? "Delete" : "Hapus"} ${po.id}`} onClick={() => setDelPo(po)}>
             {locale === "en" ? "Delete" : "Hapus"}
           </button>
@@ -1788,6 +1803,22 @@ export default function Procurement() {
         <details className="relative">
           <summary className="btn-secondary cursor-pointer list-none text-xs">{locale === "en" ? "More" : "Lainnya"}</summary>
           <div className="absolute right-0 z-20 mt-1 flex w-40 flex-col gap-1 rounded-xl border border-steel-200 bg-white p-1.5 shadow-lift">
+            {/* Revisi CTO 30 Des: PO Kecil tidak punya tahap Draft, jadi Hapus
+                ada di sini untuk Diajukan / Disetujui / Ditolak. */}
+            {po.poType === "Kecil" && canDeletePo && (st === "Diajukan" || st === "Disetujui" || st === "Ditolak") && (() => {
+              const reason = poDeleteReason(po);
+              return (
+                <button
+                  className="rounded-lg px-2 py-1.5 text-left text-xs text-rose-600 hover:bg-steel-50 disabled:cursor-not-allowed disabled:text-steel-400"
+                  aria-label={`${S.poDelBtn} ${po.id}`}
+                  title={reason ?? undefined}
+                  disabled={reason !== null}
+                  onClick={() => setDelPo(po)}
+                >
+                  <Trash2 className="mr-1 inline h-3.5 w-3.5" />{S.poDelBtn}
+                </button>
+              );
+            })()}
             {(st === "Diajukan") && (
               <button className="rounded-lg px-2 py-1.5 text-left text-xs text-rose-600 hover:bg-steel-50" aria-label={S.ariaTolakN.replace("{n}", po.id)} onClick={() => setConfirmRejectPo(po)}><X className="mr-1 inline h-3.5 w-3.5" />{S.btnTolak}</button>
             )}
@@ -3298,25 +3329,30 @@ const sparkVendors = useMemo(() => {
           } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
         }}
       />
-      {/* Hapus PO (Draft saja, tanpa referensi anak yang dikenal). */}
+      {/* Hapus PO: Draft (semua jenis) atau PO Kecil Diajukan/Disetujui/Ditolak
+          yang belum menyentuh stok; invoice PO yang masih Menunggu ikut terhapus
+          di server dalam satu transaksi. */}
       <ConfirmModal
         open={delPo !== null}
-        title={delPo ? (locale === "en" ? `Delete PO ${delPo.id}?` : `Hapus PO ${delPo.id}?`) : ""}
+        title={delPo ? S.poDelTitle.replace("{n}", String(delPo.id)) : ""}
         desc={delPo
-          ? (locale === "en"
-            ? `PO ${delPo.id} (${delPo.vendor ?? "-"}) in Draft will be permanently deleted.`
-            : `PO ${delPo.id} (${delPo.vendor ?? "-"}) status Draft akan dihapus permanen.`)
+          ? [
+            S.poDelDesc.replace("{n}", String(delPo.id)).replace("{v}", String(delPo.vendor ?? "-")).replace("{s}", normPo(String(delPo.status ?? ""))),
+            ...(poInvoiceOf(delPo) ? [S.poDelDescInv.replace("{ap}", String(poInvoiceOf(delPo)?.id ?? ""))] : []),
+          ].join(" ")
           : ""}
         confirmLabel={locale === "en" ? "Delete" : "Hapus"}
         danger
         onCancel={() => setDelPo(null)}
         onConfirm={async () => {
           if (!delPo) return;
-          if (normPo(String(delPo.status)) !== "Draft") { toast(locale === "en" ? "Only Draft PO can be deleted" : "Hanya PO Draft yang bisa dihapus", "info"); return; }
+          const reason = poDeleteReason(delPo);
+          if (reason) { toast(reason, "info"); setDelPo(null); return; }
           try {
             await remove("purchaseOrders", String(delPo.id));
             log("menghapus PO", String(delPo.id), "Procurement");
-            toast(locale === "en" ? `PO ${delPo.id} deleted` : `PO ${delPo.id} dihapus`);
+            void resyncCollections(["payables"]);
+            toast(S.poDelDone.replace("{n}", String(delPo.id)));
           } catch (e) { toast(e instanceof Error ? e.message : S.saveFail, "info"); }
           setDelPo(null);
         }}
