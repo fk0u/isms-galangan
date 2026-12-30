@@ -17,7 +17,7 @@ import { normalizeNewService, serviceGuardError } from "../serviceApproval.js";
 import { spkLockError } from "../workOrderGuard.js";
 import { payrollRoleError } from "../payrollGuard.js";
 import { closingGuardError } from "../closing.js";
-import { bomItemError, catalogStockGuardError, negativeStockError, projectManagerError, stampRole, transferError, projectFeeError, payableApprovalError } from "../domainGuards.js";
+import { bomItemError, catalogStockGuardError, negativeStockError, projectManagerError, stampRole, transferError, projectFeeError, payableApprovalError, internalNotaError } from "../domainGuards.js";
 import { loanOverlapError } from "../bookingGuard.js";
 import { dockFitError, dockLimitError } from "../dockFit.js";
 import { scopedProjectIds } from "../teamScope.js";
@@ -635,7 +635,7 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     const clCreate = await checklistHook(table, rowData);
     if ("error" in clCreate) return reply.status(422).send(fail(clCreate.error, "UNPROCESSABLE"));
     rowData = clCreate.data;
-    const domainError = assertDomain(table, rowData);
+    const domainError = assertDomain(table, rowData) ?? (isSeedImport ? null : internalNotaError(table, null, rowData as Record<string, unknown>));
     if (domainError) return reply.status(422).send(fail(domainError, "UNPROCESSABLE"));
     const drydockDateValidation = table === "dockSlots" ? drydockDateError(rowData) : null;
     if (drydockDateValidation) return reply.status(422).send(fail(drydockDateValidation, "UNPROCESSABLE"));
@@ -788,6 +788,7 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     const rulePatch = (whChanged ? transferError(table, merged as Record<string, unknown>) : null)
       ?? projectFeeError(table, oldData, merged as Record<string, unknown>)
       ?? payableApprovalError(table, oldData, merged as Record<string, unknown>)
+      ?? internalNotaError(table, oldData, merged as Record<string, unknown>)
       ?? await projectManagerError(table, oldData, merged as Record<string, unknown>)
       ?? await bomItemError(table, id, merged as Record<string, unknown>);
     if (rulePatch) return reply.status(422).send(fail(rulePatch, "UNPROCESSABLE"));

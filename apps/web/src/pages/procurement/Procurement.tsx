@@ -1387,8 +1387,10 @@ export default function Procurement() {
     }
     return null;
   };
-  const notaLengkap = (po: StoreItem): boolean =>
-    Boolean(String(po.nota ?? "").trim() && String(po.notaUrl ?? po.buktiUrl ?? "").trim() && Number(po.notaAmount || 0) > 0);
+  /* Revisi CTO 30 Des: No. nota & lampiran bukti opsional (tidak semua nota
+     bernomor; server memberi kode NTI- saat terima). Nilai nota tetap wajib
+     karena jadi nilai PO, harga stok, dan nilai invoice. */
+  const notaLengkap = (po: StoreItem): boolean => Number(po.notaAmount || 0) > 0;
   const recvBlocker = (po: StoreItem): string | null => {
     if (po.poType === "Kecil" && !notaLengkap(po)) return S.recvNeedNota;
     const ap = poInvoiceOf(po);
@@ -1536,6 +1538,7 @@ export default function Procurement() {
 
       if (late > 0 && dendaRp > 0) log("denda keterlambatan", `${recvPo.id}: telat ${late} hari → ${fmtRupiah(dendaRp)}`, "Procurement");
       toast(`${recvPo.id} ${outcome.status === "Diterima" ? S.tRecvPenuh : S.tRecvSebagian} (${fmtJumlah(totalRecvQty)} item)${dendaRp > 0 ? S.tRecvDenda.replace("{n}", fmtRupiah(dendaRp)) : ""}`);
+      if (!isBig && !String(recvPo.nota ?? "").trim() && outcome.nota) toast(S.tNotaInternal.replace("{n}", outcome.nota));
       if (outcome.fulfilled.length > 0) {
         toast(n_mr[locale].poAutoFulfilled.replace("{n}", outcome.fulfilled.map((f) => f.id).join(", ")));
       }
@@ -1638,6 +1641,8 @@ export default function Procurement() {
     /* PO Kecil: nilai = nilai nota (Q17), diisi di sini setelah disetujui (Q27).
        Batas PO Kecil & sisa anggaran proyek dicek di sini, bukan saat terima. */
     const notaAmount = kecil ? parseRupiah(poEditForm.notaAmount ?? "") : 0;
+    const notaBaru = (poEditForm.nota ?? "").trim();
+    if (kecil && notaBaru.toUpperCase().startsWith("NTI-") && notaBaru !== String(editPo.nota ?? "").trim()) { toast(S.notaNoNti, "info"); return; }
     let overNote = "";
     if (kecil && notaAmount > 0) {
       if (notaAmount > PO_KECIL_LIMIT) { toast(S.tOverKecil, "info"); return; }
@@ -2544,7 +2549,7 @@ const sparkVendors = useMemo(() => {
           {editPo?.poType === "Kecil" && (
             <div className="space-y-3 rounded-xl border border-steel-200 bg-surface p-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-steel-700">{S.notaBukti}</p>
-              <Field label={S.nota}>
+              <Field label={S.nota} hint={S.notaHint}>
                 <input
                   className="input"
                   value={poEditForm.nota ?? ""}
