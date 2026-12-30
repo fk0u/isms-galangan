@@ -269,3 +269,13 @@ export function poDeleteBlocker(id: string, po: Data, facts: PoDeleteFacts): str
   return null;
 }
 
+
+/** Revisi CTO 30 Des: awalan NTI- khusus kode nota internal dari server, supaya
+ *  nota tanpa nomor tidak tertukar dengan nomor toko yang diketik pengguna.
+ *  Nilai lama yang sama (kode yang sudah diberikan) tetap boleh disimpan ulang. */
+export function internalNotaError(table: string, before: Data | null, after: Data): string | null {
+  if (table !== "purchaseOrders") return null;
+  const next = str(after.nota);
+  if (!next.toUpperCase().startsWith("NTI-") || next === str(before?.nota)) return null;
+  return "Awalan NTI- dipakai untuk kode nota internal dari sistem. Kosongkan No. nota bila nota tidak bernomor.";
+}

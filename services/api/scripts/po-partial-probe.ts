@@ -189,6 +189,39 @@ async function main(): Promise<void> {
     assert("invoice disetujui → PO Kecil diterima", smallRecv.statusCode === 200 && (await poOf(smallId)).status === "Diterima", smallRecv.body);
     for (const a of await apOf(smallId)) await exec("DELETE FROM payables WHERE id = ?", [a.id]);
 
+    // Revisi CTO 30 Des: No. nota & lampiran opsional. Nilai nota tetap wajib;
+    // nota kosong mendapat kode internal NTI-YYYY-NNNN saat terima.
+    const receiveWithoutNota = async (): Promise<{ id: string; nota: string; noFaktur: string; status: number; body: string }> => {
+      const res = await post(dir, "/api/purchaseOrders", { data: {
+        poType: "Kecil", item: "Probe Kawat Las", itemId, vendor: "Workshop Internal", req: "-", qty: 1, amount: 0,
+        receivedQty: 0, status: "Diajukan", date: "2026-10-10", project: project.id, nota: "", notaUrl: "", buktiUrl: "",
+        lines: [{ name: "Probe Kawat Las", itemId, qty: 1, unit: "kg", price: 0 }],
+      } });
+      const pid = (res.json().data as { id: string }).id;
+      poIds.push(pid);
+      const patch = (data: Record<string, unknown>) => app.inject({ method: "PATCH", url: `/api/purchaseOrders/${pid}`, headers: auth(dir), payload: { data } });
+      await patch({ status: "Disetujui" });
+      await patch({ notaAmount: 75000, amount: 75000 });
+      const ap = (await apOf(pid))[0];
+      if (ap) await app.inject({ method: "PATCH", url: `/api/payables/${ap.id}`, headers: auth(dir), payload: { data: { persetujuan: "Disetujui" } } });
+      const recv = await post(dir, `/api/purchaseOrders/${pid}/receive`, { qty: 1 });
+      const after = await poOf(pid);
+      const apAfter = (await apOf(pid))[0] as unknown as { noFaktur?: string } | undefined;
+      return { id: pid, nota: String(after.nota ?? ""), noFaktur: String(apAfter?.noFaktur ?? ""), status: recv.statusCode, body: recv.body };
+    };
+    const nt1 = await receiveWithoutNota();
+    assert("PO Kecil tanpa No. nota & lampiran, nilai nota ada → diterima", nt1.status === 200, nt1.body);
+    assert("No. nota kosong → kode internal NTI-YYYY-NNNN", /^NTI-\d{4}-\d{4}$/.test(nt1.nota), nt1.nota);
+    assert("kode internal ikut jadi No. faktur invoice PO", nt1.noFaktur === nt1.nota, `${nt1.noFaktur} vs ${nt1.nota}`);
+    const nt2 = await receiveWithoutNota();
+    const seq = (n: string) => Number(n.slice(-4));
+    assert("kode internal berikutnya naik satu, tidak bentrok", nt2.status === 200 && nt2.nota.slice(0, 9) === nt1.nota.slice(0, 9) && seq(nt2.nota) === seq(nt1.nota) + 1, `${nt1.nota} → ${nt2.nota}`);
+    const fakeNti = await app.inject({ method: "PATCH", url: `/api/purchaseOrders/${smallId}`, headers: auth(dir), payload: { data: { nota: "NTI-2026-9999" } } });
+    assert("pengguna mengetik awalan NTI- → 422", fakeNti.statusCode === 422, fakeNti.body);
+    const keepNti = await app.inject({ method: "PATCH", url: `/api/purchaseOrders/${nt1.id}`, headers: auth(dir), payload: { data: { nota: nt1.nota, detail: "probe" } } });
+    assert("simpan ulang PO dengan kode internal yang sama → 200", keepNti.statusCode === 200, keepNti.body);
+    for (const pid of [nt1.id, nt2.id]) for (const a of await apOf(pid)) await exec("DELETE FROM payables WHERE id = ?", [a.id]);
+
     // PO konsolidasi tanpa perincian baris ditolak; PO lama tanpa qty tetap bisa diterima penuh.
     const multi = await post(dir, "/api/purchaseOrders", { data: {
       poType: "Besar", item: "Campuran", itemId, vendor: "PT Vendor A Probe", qty: 5, amount: 500000, status: "Dikirim", date: "2026-10-10",

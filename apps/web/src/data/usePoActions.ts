@@ -41,7 +41,8 @@ const prIdsOf = (po: StoreItem): string[] =>
 
 export interface ReceiveLineArgs { itemId?: string; name?: string; qty: number; warehouse?: string; rack?: string; bin?: string }
 export interface ReceiveArgs { qty?: number; itemId?: string; warehouse?: string; rack?: string; bin?: string; noFaktur?: string; tglFaktur?: string; dendaRp?: number; actor?: string; lines?: ReceiveLineArgs[] }
-export interface ReceiveOutcome { status: string; fulfilled: { id: string; given?: number }[] }
+/** `nota`: No. nota PO setelah terima (kode NTI- dari server bila tadinya kosong). */
+export interface ReceiveOutcome { status: string; fulfilled: { id: string; given?: number }[]; nota?: string }
 export interface ReturnArgs { qty: number; itemId: string; note: string; actor?: string }
 
 export function usePoActions() {
@@ -55,7 +56,7 @@ export function usePoActions() {
         { method: "POST", body: JSON.stringify({ qty: a.qty, itemId: a.itemId, warehouse: a.warehouse, rack: a.rack, bin: a.bin, noFaktur: a.noFaktur, tglFaktur: a.tglFaktur, dendaRp: a.dendaRp, lines: a.lines }) },
       );
       await resyncCollections([...SYNC]);
-      return { status: String(res.po.status ?? ""), fulfilled: res.fulfilled };
+      return { status: String(res.po.status ?? ""), fulfilled: res.fulfilled, nota: String(res.po.nota ?? "") };
     }
     const hasLines = Array.isArray(a.lines) && a.lines.length > 0;
     if (hasLines) {
