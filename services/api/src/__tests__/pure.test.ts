@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { cursorOf, parseCursor } from "../routes/crudCursor.js";
 import { dockFitIssue } from "../dockFit.js";
-import { negativeStockError } from "../domainGuards.js";
+import { negativeStockError, poDeleteBlocker } from "../domainGuards.js";
 import { buildRemap } from "../reseedMaterials.js";
 import { buildSnapshot, periodRange } from "../closingArchive.js";
 import { hasMagic, scanContent } from "../routes/files.js";
@@ -84,5 +84,27 @@ describe("buildSnapshot arsip tutup buku (#314)", () => {
   it("rentang periode bulan & tahun", () => {
     expect(periodRange("2026-02")).toEqual({ kind: "month", start: "2026-02-01", end: "2026-02-28" });
     expect(periodRange("2026")).toEqual({ kind: "year", start: "2026-01-01", end: "2026-12-31" });
+  });
+});
+
+describe("hapus PO (revisi CTO 30 Des)", () => {
+  const none = { movementCount: 0, payables: [], journalCount: 0 };
+  const apMenunggu = { id: "AP-T1", persetujuan: "Menunggu", pay1: 0, pay2: 0, st: "Belum Dibayar" };
+  it("PO Kecil Diajukan / Disetujui tanpa barang boleh dihapus", () => {
+    expect(poDeleteBlocker("PO-T1", { poType: "Kecil", status: "Diajukan" }, none)).toBeNull();
+    expect(poDeleteBlocker("PO-T1", { poType: "Kecil", status: "Disetujui" }, { ...none, payables: [apMenunggu] })).toBeNull();
+    expect(poDeleteBlocker("PO-T1", { status: "Ditolak" }, none)).toBeNull();
+  });
+  it("barang sudah masuk atau ada mutasi stok → ditolak", () => {
+    expect(poDeleteBlocker("PO-T1", { status: "Disetujui", receivedQty: 1 }, none)).toMatch(/stok/);
+    expect(poDeleteBlocker("PO-T1", { status: "Disetujui" }, { ...none, movementCount: 1 })).toMatch(/stok/);
+    expect(poDeleteBlocker("PO-T1", { status: "Diterima" }, none)).not.toBeNull();
+  });
+  it("status lanjut, pengalihan vendor, invoice disetujui/dibayar, atau jurnal → ditolak", () => {
+    expect(poDeleteBlocker("PO-T1", { status: "Dikirim" }, none)).not.toBeNull();
+    expect(poDeleteBlocker("PO-T1", { status: "Diajukan", reassignedFrom: "PO-T0" }, none)).not.toBeNull();
+    expect(poDeleteBlocker("PO-T1", { status: "Disetujui" }, { ...none, payables: [{ ...apMenunggu, persetujuan: "Disetujui" }] })).toMatch(/disetujui/);
+    expect(poDeleteBlocker("PO-T1", { status: "Disetujui" }, { ...none, payables: [{ ...apMenunggu, pay1: 1000 }] })).toMatch(/dibayar/);
+    expect(poDeleteBlocker("PO-T1", { status: "Disetujui" }, { ...none, journalCount: 1 })).toMatch(/jurnal/);
   });
 });

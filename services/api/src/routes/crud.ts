@@ -10,6 +10,7 @@ import { exec, getDialect, q, withTx } from "../db.js";
 import { cascadeSoftRename, checkRefs, findUsages, jsonEq, SAFE_FIELD, softRenameConflict, softRenameOf } from "../refs.js";
 import { fail, ok } from "../envelope.js";
 import { ensurePayableOnApproval, syncPayableFromNota } from "../poPayable.js";
+import { deletePoDependents, PoDeleteBlockedError } from "../poDelete.js";
 import { withVoucherNo } from "../voucher.js";
 import { boqLockError, normalizeNewDoc, resyncBoqDocument, syncBoqDocToDocuments, withBoqLineTotal } from "../boqDocs.js";
 import { normalizeNewService, serviceGuardError } from "../serviceApproval.js";
@@ -941,6 +942,11 @@ export function registerCrud(app: FastifyInstance, table: string): void {
     const performDelete = () => persistWithAudit(table, async () => {
         const result = await exec(`DELETE FROM ${table} WHERE id = ?${scopePredicate}`, [id, ...scopeParams]);
         if (result.changes !== 1) throw new StaleWriteError();
+        /* Revisi CTO 30 Des: PO yang sudah menyentuh stok/hutang ditolak, dan
+           invoice PO yang masih Menunggu ikut terhapus dalam transaksi ini. */
+        if (table === "purchaseOrders") {
+          await deletePoDependents(id, toJson(doomed).data as Record<string, unknown>, { actor: requestActor(req), ip: requestIp(req) });
+        }
       }, {
         actor: requestActor(req),
         action: "delete",
@@ -961,6 +967,7 @@ export function registerCrud(app: FastifyInstance, table: string): void {
         await performDelete();
       }
     } catch (err) {
+      if (err instanceof PoDeleteBlockedError) return reply.status(409).send(fail(err.message, "LOCKED"));
       if (!(err instanceof StaleWriteError)) throw err;
       const fresh = await q<Row>(`SELECT id, branch, data, updated_at FROM ${table} WHERE id = ?`, [id]);
       if (!fresh[0] || !(await rowVisibleToUser(table, fresh[0], req.user))) {

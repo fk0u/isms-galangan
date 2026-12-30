@@ -295,7 +295,8 @@ export function invoiceDoc(input: InvoiceInput, opts: DocOptions = {}): Document
   d.add(summaryBlock(summary, valueW));
 
   d.add(spacer(4));
-  d.add(paragraph({ text: `"${terbilangInvoice(input.neto)}"`, font: "italic", size: 9.5 }));
+  /* Revisi CTO 30 Des: baris terbilang rata tengah selebar halaman. */
+  d.add(paragraph({ text: `"${terbilangInvoice(input.neto)}"`, font: "italic", size: 9.5, align: "center" }));
 
   if (input.retentionAmt > 0 && !retensiMemotong) {
     d.add(paragraph({ text: `${L(locale, "Retensi ditahan", "Retention withheld")}: ${rp(input.retentionAmt)}`, size: 8.5, color: COLOR.steel }));
